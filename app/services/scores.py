@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import asyncio
 from collections.abc import Awaitable
 from dataclasses import dataclass
 from typing import Protocol
@@ -12,6 +11,7 @@ from app.constants.privileges import Privileges
 from app.objects.beatmap import Beatmap
 from app.repositories.clans import Clan
 from app.repositories.clans import ClansRepository
+from app.repositories.maps import Map
 from app.repositories.scores import MapScoreListingRow
 from app.repositories.scores import MostPlayedMapRow
 from app.repositories.scores import PlayerScoreListingRow
@@ -30,7 +30,7 @@ class BeatmapFetcher(Protocol):
 @dataclass(frozen=True)
 class PlayerScoreWithBeatmap:
     score: PlayerScoreListingRow
-    beatmap: Beatmap | None
+    beatmap: Map
 
 
 @dataclass(frozen=True)
@@ -189,22 +189,10 @@ class ScoresService:
             pp_only=pp_only,
         )
 
-        semaphore = asyncio.Semaphore(8)
-
-        async def fetch_beatmap(md5: str) -> Beatmap | None:
-            async with semaphore:
-                return await self.fetch_beatmap(md5)
-
-        map_md5s = dict.fromkeys(row.map_md5 for row in score_rows)
-        beatmaps = await asyncio.gather(
-            *(fetch_beatmap(md5) for md5 in map_md5s),
-        )
-        beatmaps_by_md5 = dict(zip(map_md5s, beatmaps, strict=True))
-
         return [
             PlayerScoreWithBeatmap(
                 score=row,
-                beatmap=beatmaps_by_md5[row.map_md5],
+                beatmap=row.beatmap,
             )
             for row in score_rows
         ]

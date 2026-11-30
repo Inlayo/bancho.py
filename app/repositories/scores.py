@@ -32,6 +32,7 @@ from app.constants.score_statuses import SubmissionStatus
 from app.constants.scoring_metrics import ScoringMetric
 from app.repositories import Base
 from app.repositories.clans import ClansTable
+from app.repositories.maps import Map
 from app.repositories.maps import MapServer
 from app.repositories.maps import MapsTable
 from app.repositories.users import UsersTable
@@ -201,6 +202,7 @@ class PlayerScoreListingRow:
     play_time: datetime
     time_elapsed: int
     perfect: int
+    beatmap: Map
 
 
 @dataclass(frozen=True, slots=True)
@@ -392,6 +394,31 @@ class ScoresRepository:
             play_time=row["play_time"],
             time_elapsed=row["time_elapsed"],
             perfect=row["perfect"],
+            beatmap=Map(
+                id=row["beatmap_id"],
+                server=str(row["beatmap_server"]),
+                set_id=row["beatmap_set_id"],
+                status=row["beatmap_status"],
+                md5=row["beatmap_md5"],
+                artist=row["beatmap_artist"],
+                title=row["beatmap_title"],
+                version=row["beatmap_version"],
+                creator=row["beatmap_creator"],
+                filename=row["beatmap_filename"],
+                last_update=row["beatmap_last_update"],
+                total_length=row["beatmap_total_length"],
+                max_combo=row["beatmap_max_combo"],
+                frozen=bool(row["beatmap_frozen"]),
+                plays=row["beatmap_plays"],
+                passes=row["beatmap_passes"],
+                mode=row["beatmap_mode"],
+                bpm=row["beatmap_bpm"],
+                cs=row["beatmap_cs"],
+                ar=row["beatmap_ar"],
+                od=row["beatmap_od"],
+                hp=row["beatmap_hp"],
+                diff=row["beatmap_diff"],
+            ),
         )
 
     def _deserialize_most_played_map_row(
@@ -774,6 +801,29 @@ class ScoresRepository:
                 ScoresTable.play_time,
                 ScoresTable.time_elapsed,
                 ScoresTable.perfect,
+                MapsTable.id.label("beatmap_id"),
+                MapsTable.server.label("beatmap_server"),
+                MapsTable.set_id.label("beatmap_set_id"),
+                MapsTable.status.label("beatmap_status"),
+                MapsTable.md5.label("beatmap_md5"),
+                MapsTable.artist.label("beatmap_artist"),
+                MapsTable.title.label("beatmap_title"),
+                MapsTable.version.label("beatmap_version"),
+                MapsTable.creator.label("beatmap_creator"),
+                MapsTable.filename.label("beatmap_filename"),
+                MapsTable.last_update.label("beatmap_last_update"),
+                MapsTable.total_length.label("beatmap_total_length"),
+                MapsTable.max_combo.label("beatmap_max_combo"),
+                MapsTable.frozen.label("beatmap_frozen"),
+                MapsTable.plays.label("beatmap_plays"),
+                MapsTable.passes.label("beatmap_passes"),
+                MapsTable.mode.label("beatmap_mode"),
+                MapsTable.bpm.label("beatmap_bpm"),
+                MapsTable.cs.label("beatmap_cs"),
+                MapsTable.ar.label("beatmap_ar"),
+                MapsTable.od.label("beatmap_od"),
+                MapsTable.hp.label("beatmap_hp"),
+                MapsTable.diff.label("beatmap_diff"),
             )
             .join(MapsTable, ScoresTable.map_md5 == MapsTable.md5)
             .where(
