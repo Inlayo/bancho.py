@@ -26,7 +26,7 @@ class OnlinePlayers(Protocol):
 @dataclass(frozen=True)
 class ClansListing:
     clans: list[Clan]
-    total_clans: int
+    total_clans: int | None
 
 
 class CreateClanResultCode(StrEnum):
@@ -81,9 +81,15 @@ class ClansService:
     online_players: OnlinePlayers
     database: Database
 
-    async def fetch_clans(self, *, page: int, page_size: int) -> ClansListing:
+    async def fetch_clans(
+        self,
+        *,
+        page: int,
+        page_size: int,
+        include_total: bool = True,
+    ) -> ClansListing:
         clans = await self.clans.fetch_many(page=page, page_size=page_size)
-        total_clans = await self.clans.fetch_count()
+        total_clans = await self.clans.fetch_count() if include_total else None
 
         return ClansListing(clans=clans, total_clans=total_clans)
 

@@ -46,7 +46,7 @@ class PlayerStatus:
 @dataclass(frozen=True)
 class PlayersListing:
     players: list[User]
-    total_players: int
+    total_players: int | None
 
 
 @dataclass(frozen=True)
@@ -152,6 +152,7 @@ class PlayersService:
         page: int,
         page_size: int,
         viewer: User | None,
+        include_total: bool = True,
     ) -> PlayersListing:
         """Fetch a page of players. Hidden (restricted or unverified)
         players are excluded unless the viewer is staff; players can
@@ -181,17 +182,19 @@ class PlayersService:
             include_hidden=viewer_is_staff,
             always_visible_id=viewer.id if viewer is not None else None,
         )
-        total_players = await self.users.fetch_count(
-            ids=online_ids,
-            priv=priv,
-            country=country,
-            clan_id=clan_id,
-            clan_priv=clan_priv,
-            preferred_mode=preferred_mode,
-            play_style=play_style,
-            include_hidden=viewer_is_staff,
-            always_visible_id=viewer.id if viewer is not None else None,
-        )
+        total_players = None
+        if include_total:
+            total_players = await self.users.fetch_count(
+                ids=online_ids,
+                priv=priv,
+                country=country,
+                clan_id=clan_id,
+                clan_priv=clan_priv,
+                preferred_mode=preferred_mode,
+                play_style=play_style,
+                include_hidden=viewer_is_staff,
+                always_visible_id=viewer.id if viewer is not None else None,
+            )
 
         return PlayersListing(players=players, total_players=total_players)
 

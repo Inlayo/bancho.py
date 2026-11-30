@@ -19,6 +19,8 @@ from app.repositories.legacy import get_legacy_repositories
 from app.state.services import Geolocation
 from app.utils import make_safe_name
 
+API_KEY_CACHE_BATCH_SIZE = 500
+
 
 class Channels(list[Channel]):
     """The currently active chat channels on the server."""
@@ -288,9 +290,24 @@ async def initialize_ram_caches() -> None:
     app.state.sessions.players.append(app.state.sessions.bot)
 
     # static api keys
-    app.state.sessions.api_keys = {
-        row["api_key"]: row["id"]
-        for row in await app.state.services.database.fetch_all(
-            "SELECT id, api_key FROM users WHERE api_key IS NOT NULL",
+    # Read API keys in small batches to avoid holding both the complete SQL
+    # result and the final in-memory index at the same time during startup.
+    api_keys: dict[str, int] = {}
+    after_id = 0
+    while True:
+        rows = await app.state.services.database.fetch_all(
+            "SELECT id, api_key FROM users "
+            "WHERE api_key IS NOT NULL AND id > :after_id "
+            "ORDER BY id ASC LIMIT :limit",
+            {"after_id": after_id, "limit": API_KEY_CACHE_BATCH_SIZE},
         )
-    }
+        if not rows:
+            break
+
+        api_keys.update(
+            (row["api_key"], row["id"])
+            for row in rows
+        )
+        after_id = rows[-1]["id"]
+
+    app.state.sessions.api_keys = api_keys

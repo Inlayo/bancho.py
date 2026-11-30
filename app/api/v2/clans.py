@@ -24,22 +24,23 @@ async def get_clans(
     *,
     page: int = Query(1, ge=1),
     page_size: int = Query(50, ge=1, le=100),
+    include_total: bool = True,
     clans_service: Annotated[
         ClansService,
         Depends(api_dependencies.get_clans_service),
     ],
 ) -> Success[list[Clan]] | Failure:
-    listing = await clans_service.fetch_clans(page=page, page_size=page_size)
+    listing = await clans_service.fetch_clans(
+        page=page,
+        page_size=page_size,
+        include_total=include_total,
+    )
 
     response = [Clan.model_validate(rec) for rec in listing.clans]
-    return responses.success(
-        content=response,
-        meta={
-            "total": listing.total_clans,
-            "page": page,
-            "page_size": page_size,
-        },
-    )
+    meta: dict[str, int] = {"page": page, "page_size": page_size}
+    if listing.total_clans is not None:
+        meta["total"] = listing.total_clans
+    return responses.success(content=response, meta=meta)
 
 
 @router.get("/clans/{clan_id}")

@@ -57,6 +57,7 @@ async def get_players(
     play_style: int | None = None,
     page: int = Query(1, ge=1),
     page_size: int = Query(50, ge=1, le=100),
+    include_total: bool = True,
     actor: Annotated[
         User | None,
         Depends(actors.get_optional_actor),
@@ -77,19 +78,19 @@ async def get_players(
         page=page,
         page_size=page_size,
         viewer=actor,
+        include_total=include_total,
     )
 
     response = [Player.model_validate(rec) for rec in listing.players]
 
-    return responses.success(
-        content=response,
-        meta={
-            "total": listing.total_players,
-            "page": page,
-            "page_size": page_size,
-            "online": online,
-        },
-    )
+    meta: dict[str, int | bool] = {
+        "page": page,
+        "page_size": page_size,
+        "online": online,
+    }
+    if listing.total_players is not None:
+        meta["total"] = listing.total_players
+    return responses.success(content=response, meta=meta)
 
 
 @router.get("/players/search")
