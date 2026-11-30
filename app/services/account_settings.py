@@ -19,6 +19,7 @@ from app.repositories.users import User
 from app.repositories.users import UsersRepository
 from app.services.accounts import validate_password
 from app.services.accounts import validate_username
+from app.state.cache import cache_password
 
 MAX_USERPAGE_LENGTH = 2048  # users.userpage_content column size
 
@@ -180,6 +181,6 @@ class AccountSettingsService:
 
         # keep the bcrypt verification cache consistent with the change
         self.password_cache.pop(old_password_hash.encode(), None)
-        self.password_cache[new_password_bcrypt] = new_password_md5
+        cache_password(self.password_cache, new_password_bcrypt, new_password_md5)
 
         return PasswordChangeResult(code=PasswordChangeResultCode.OK)

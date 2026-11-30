@@ -1196,9 +1196,16 @@ async def get_osz(
             Ansi.LYELLOW,
         )
 
-    return Response(
-        b"Failed to retrieve the beatmap from all configured mirrors.",
-        status_code=status.HTTP_502_BAD_GATEWAY,
+    # The public mirrors can be unreachable from the server's network even when
+    # the player can access them. Fall back to osu!'s own download endpoint so
+    # beatmap downloads remain usable without server-side access to a mirror.
+    official_download_url = f"https://osu.ppy.sh/beatmapsets/{map_set_id}/download"
+    if no_video:
+        official_download_url += "?noVideo=1"
+
+    return RedirectResponse(
+        url=official_download_url,
+        status_code=status.HTTP_302_FOUND,
     )
 
 

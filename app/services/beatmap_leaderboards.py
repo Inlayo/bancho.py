@@ -22,6 +22,7 @@ from app.repositories.ratings import RatingsRepository
 from app.repositories.scores import BeatmapLeaderboardScoreRow
 from app.services.score_leaderboards import PersonalBestLeaderboardScoreListing
 from app.services.score_leaderboards import ScoreLeaderboardsService
+from app.state.cache import cache_map_md5
 
 
 class BeatmapSetCacheEntry(Protocol):
@@ -214,7 +215,7 @@ class BeatmapLeaderboardService:
         has_set_id = request.map_set_id > 0
         if has_set_id and request.map_set_id not in self.beatmapset_cache:
             # set not cached, it doesn't exist
-            self.unsubmitted_cache.add(request.map_md5)
+            cache_map_md5(self.unsubmitted_cache, request.map_md5)
             return BeatmapLeaderboardResult(
                 code=BeatmapLeaderboardResultCode.NOT_SUBMITTED,
             )
@@ -235,7 +236,7 @@ class BeatmapLeaderboardService:
 
         if map_exists:
             # map can be updated.
-            self.needs_update_cache.add(request.map_md5)
+            cache_map_md5(self.needs_update_cache, request.map_md5)
             return BeatmapLeaderboardResult(
                 code=BeatmapLeaderboardResultCode.NEEDS_UPDATE,
             )
@@ -243,7 +244,7 @@ class BeatmapLeaderboardService:
         # map is unsubmitted.
         # add this map to the unsubmitted cache, so
         # that we don't have to make this request again.
-        self.unsubmitted_cache.add(request.map_md5)
+        cache_map_md5(self.unsubmitted_cache, request.map_md5)
         return BeatmapLeaderboardResult(code=BeatmapLeaderboardResultCode.NOT_SUBMITTED)
 
     async def _fetch_clan_tag(self, clan_id: int) -> str | None:

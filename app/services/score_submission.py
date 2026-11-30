@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import copy
 import hashlib
+import asyncio
 from asyncio import TimerHandle
 from asyncio import get_running_loop
 from collections.abc import Awaitable
@@ -15,6 +16,8 @@ from typing import Any
 from typing import NotRequired
 from typing import Protocol
 from typing import TypedDict
+
+import pymysql
 
 from app._typing import UNSET
 from app._typing import _UnsetSentinel
@@ -949,24 +952,38 @@ class ScoreSubmissionService:
     ) -> ScoreSubmissionPersistenceResult:
         snapshot = capture_score_submission_state(score)
 
-        try:
-            async with self.database.transaction():
-                should_announce_first_place = score_should_announce_first_place(score)
-                previous_first_place_score = (
-                    await fetch_previous_first_place_score(score, scores=self.scores)
-                    if should_announce_first_place
-                    else None
-                )
-                score_id = await persist_submitted_score(score, self.scores)
-                stats_result = await self.persist_score_submission_stats(score)
-                unlocked_achievements = (
-                    await self.unlock_new_achievements(score)
-                    if score_can_unlock_achievements(score)
-                    else []
-                )
-        except BaseException:
-            restore_score_submission_state(score, snapshot)
-            raise
+        for attempt in range(3):
+            try:
+                async with self.database.transaction():
+                    should_announce_first_place = score_should_announce_first_place(
+                        score,
+                    )
+                    previous_first_place_score = (
+                        await fetch_previous_first_place_score(
+                            score,
+                            scores=self.scores,
+                        )
+                        if should_announce_first_place
+                        else None
+                    )
+                    score_id = await persist_submitted_score(score, self.scores)
+                    stats_result = await self.persist_score_submission_stats(score)
+                    unlocked_achievements = (
+                        await self.unlock_new_achievements(score)
+                        if score_can_unlock_achievements(score)
+                        else []
+                    )
+                break
+            except pymysql.err.OperationalError as exc:
+                restore_score_submission_state(score, snapshot)
+                if exc.args[0] != 1213 or attempt == 2:
+                    raise
+                # MySQL rolls back the deadlocked transaction; retry all related
+                # score and statistics writes together after a short backoff.
+                await asyncio.sleep(0.05 * (2**attempt))
+            except BaseException:
+                restore_score_submission_state(score, snapshot)
+                raise
 
         return ScoreSubmissionPersistenceResult(
             score_id=score_id,

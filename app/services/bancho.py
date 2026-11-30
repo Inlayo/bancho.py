@@ -15,6 +15,7 @@ from app.repositories.mail import MailRepository
 from app.repositories.mail import MailWithUsernames
 from app.repositories.users import User
 from app.repositories.users import UsersRepository
+from app.state.cache import cache_password
 
 
 class OnlinePlayers(Protocol):
@@ -59,7 +60,7 @@ class BanchoAuthenticationService:
             if not bcrypt.checkpw(untrusted_password, trusted_hashword):
                 return None
 
-            self.password_cache[trusted_hashword] = untrusted_password
+            cache_password(self.password_cache, trusted_hashword, untrusted_password)
 
         return user_info
 

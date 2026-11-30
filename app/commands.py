@@ -62,7 +62,6 @@ from app.objects.match import SlotStatus
 from app.objects.match import StartingTimers
 from app.objects.player import Player
 from app.repositories.legacy import get_legacy_repositories
-from app.repositories.map_requests import MapRequest
 from app.services.clans import ClansService
 from app.services.clans import CreateClanResultCode
 from app.services.clans import LeaveClanResultCode
@@ -80,6 +79,8 @@ if TYPE_CHECKING:
 
 
 BEATMAPS_PATH = Path.cwd() / ".data/osu"
+RECALC_BATCH_SIZE = 50
+_recalc_lock = asyncio.Lock()
 
 
 @dataclass
@@ -543,37 +544,6 @@ async def _with(ctx: Context) -> str | None:
     )
 
 
-@command(Privileges.UNRESTRICTED, aliases=["req"])
-async def request(ctx: Context) -> str | None:
-    """Request a beatmap for nomination."""
-    if ctx.args:
-        return "Invalid syntax: !request"
-
-    if ctx.player.last_np is None or ctx.player.last_np["bmap"] is None:
-        return "Please /np a map first!"
-
-    bmap = ctx.player.last_np["bmap"]
-
-    if bmap.status != RankedStatus.Pending:
-        return "Only pending maps may be requested for status change."
-
-    map_requests = await get_legacy_repositories().map_requests.fetch_all(
-        map_id=bmap.id,
-        player_id=ctx.player.id,
-        active=True,
-    )
-    if map_requests:
-        return "You already have an active nomination request for that map."
-
-    await get_legacy_repositories().map_requests.create(
-        map_id=bmap.id,
-        player_id=ctx.player.id,
-        active=True,
-    )
-
-    return "Request submitted."
-
-
 @command(Privileges.UNRESTRICTED)
 async def apikey(ctx: Context) -> str | None:
     """Generate a new api key & assign it to the player."""
@@ -600,47 +570,6 @@ async def apikey(ctx: Context) -> str | None:
 # The commands below allow users to
 # manage  the server's state of beatmaps.
 """
-
-
-@command(Privileges.NOMINATOR, aliases=["reqs"], hidden=True)
-async def requests(ctx: Context) -> str | None:
-    """Check the nomination request queue."""
-    if ctx.args:
-        return "Invalid syntax: !requests"
-
-    rows = await get_legacy_repositories().map_requests.fetch_all(
-        active=True,
-    )
-
-    if not rows:
-        return "The queue is clean! (0 map request(s))"
-
-    # group rows into {map_id: [map_request, ...]}
-    grouped: dict[int, list[MapRequest]] = {}
-    for row in rows:
-        if row.map_id not in grouped:
-            grouped[row.map_id] = []
-        grouped[row.map_id].append(row)
-
-    if not grouped:
-        return "The queue is clean! (0 map request(s))"
-
-    l = [f"Total requested beatmaps: {len(grouped)}"]
-    for map_id, reviews in grouped.items():
-        assert len(reviews) != 0
-
-        bmap = await Beatmap.from_bid(map_id)
-        if not bmap:
-            log(f"Failed to find requested map ({map_id})?", Ansi.LYELLOW)
-            continue
-
-        first_review = min(reviews, key=lambda r: r.datetime)
-
-        l.append(
-            f"{len(reviews)}x request(s) starting {first_review.datetime:%Y-%m-%d}: {bmap.embed}",
-        )
-
-    return "\n".join(l)
 
 
 _status_str_to_int_map = {"unrank": 0, "rank": 2, "love": 5}
@@ -1121,7 +1050,7 @@ async def stealth(ctx: Context) -> str | None:
 
 @command(Privileges.DEVELOPER)
 async def recalc(ctx: Context) -> str | None:
-    """Recalculate pp for a beatmap: !recalc [beatmap id] (defaults to /np)."""
+    """Recalculate pp: !recalc [beatmap id|all] (defaults to /np)."""
     log(
         f"In-game recalc requested by {ctx.player.name} (id: {ctx.player.id}); "
         f"args: {list(ctx.args) or ['current /np map']}.",
@@ -1129,8 +1058,10 @@ async def recalc(ctx: Context) -> str | None:
     )
     started_at = time.monotonic()
 
+    recalc_all = len(ctx.args) == 1 and ctx.args[0].lower() == "all"
     if len(ctx.args) > 1 or (
         ctx.args
+        and not recalc_all
         and (
             not ctx.args[0].isdecimal()
             or len(ctx.args[0]) > 10
@@ -1142,9 +1073,9 @@ async def recalc(ctx: Context) -> str | None:
             f"Rejected recalc request from {ctx.player.name}: invalid syntax.",
             Ansi.LYELLOW,
         )
-        return "Invalid syntax: !recalc [beatmap id]"
+        return "Invalid syntax: !recalc [beatmap id|all]"
 
-    if ctx.args:
+    if ctx.args and not recalc_all:
         bmap = await Beatmap.from_bid(int(ctx.args[0]))
         if bmap is None:
             log(
@@ -1153,7 +1084,7 @@ async def recalc(ctx: Context) -> str | None:
                 Ansi.LYELLOW,
             )
             return "Beatmap not found."
-    else:
+    elif not recalc_all:
         if ctx.player.last_np is None or ctx.player.last_np["bmap"] is None:
             log(
                 f"Recalc request from {ctx.player.name} "
@@ -1163,60 +1094,74 @@ async def recalc(ctx: Context) -> str | None:
             return "Please /np a map first, or provide a beatmap ID."
         bmap = ctx.player.last_np["bmap"]
 
-    log(
-        f"Starting in-game recalc for beatmap #{bmap.id} "
-        f"({bmap.full_name}) requested by {ctx.player.name} "
-        f"(id: {ctx.player.id}).",
-        Ansi.LCYAN,
-    )
-    scores = await get_legacy_repositories().scores.fetch_many(
-        map_md5=bmap.md5,
-        status=SubmissionStatus.BEST,
-        include_hidden_players=True,
-    )
-    if not scores:
-        log(f"No best scores found for beatmap #{bmap.id}.", Ansi.LYELLOW)
-        return f"No best scores found for beatmap {bmap.id}."
-
-    log(f"Recalculating {len(scores)} best scores on beatmap #{bmap.id}.", Ansi.LCYAN)
-    osu_file_available = await ensure_osu_file_is_available(
-        bmap.id,
-        expected_md5=bmap.md5,
-    )
-    if not osu_file_available:
-        log(
-            f"Beatmap file unavailable for recalc of beatmap #{bmap.id}.",
-            Ansi.LYELLOW,
-        )
-        return "Beatmap file could not be found; recalculation was not performed."
-
-    score_args = [
-        ScoreParams(
-            mode=GameMode(score.mode).as_vanilla,
-            mods=int(score.mods),
-            combo=score.max_combo,
-            ngeki=score.ngeki,
-            n300=score.n300,
-            nkatu=score.nkatu,
-            n100=score.n100,
-            n50=score.n50,
-            nmiss=score.nmiss,
-        )
-        for score in scores
-    ]
-    results = await asyncio.to_thread(
-        PerformanceService().calculate_performances,
-        osu_file_path=str(BEATMAPS_PATH / f"{bmap.id}.osu"),
-        scores=score_args,
-    )
-
     repos = get_legacy_repositories()
     affected_user_modes: dict[int, set[GameMode]] = {}
-    for score, result in zip(scores, results, strict=True):
-        pp = min(result.performance.pp, 9999.999)
-        await repos.scores.partial_update(score.id, pp=pp)
-        affected_user_modes.setdefault(score.userid, set()).add(GameMode(score.mode))
+    recalculated_scores = 0
+    skipped_maps = 0
 
+    if recalc_all:
+        if _recalc_lock.locked():
+            return "A recalculation is already running."
+
+        async with _recalc_lock:
+            after_map_id = 0
+            while True:
+                map_batch = await repos.scores.fetch_maps_with_best_scores(
+                    after_map_id=after_map_id,
+                    limit=RECALC_BATCH_SIZE,
+                )
+                if not map_batch:
+                    break
+
+                for map_id, map_md5 in map_batch:
+                    count, available = await _recalculate_map_scores(
+                        map_id=map_id,
+                        map_md5=map_md5,
+                        repos=repos,
+                        affected_user_modes=affected_user_modes,
+                    )
+                    recalculated_scores += count
+                    skipped_maps += int(not available)
+
+                after_map_id = map_batch[-1][0]
+    else:
+        if _recalc_lock.locked():
+            return "A recalculation is already running."
+
+        async with _recalc_lock:
+            recalculated_scores, available = await _recalculate_map_scores(
+                map_id=bmap.id,
+                map_md5=bmap.md5,
+                repos=repos,
+                affected_user_modes=affected_user_modes,
+            )
+        if not available:
+            return "Beatmap file could not be found; recalculation was not performed."
+        if recalculated_scores == 0:
+            return f"No best scores found for beatmap {bmap.id}."
+
+    await _refresh_recalculated_user_stats(affected_user_modes, repos)
+
+    scope = "all maps" if recalc_all else f"beatmap #{bmap.id}"
+    log(
+        f"Completed in-game recalc for {scope}: {recalculated_scores} scores, "
+        f"{skipped_maps} maps skipped, "
+        f"{time.monotonic() - started_at:.2f}s.",
+        Ansi.LGREEN,
+    )
+    if recalc_all:
+        return (
+            f"Recalculated {recalculated_scores} best scores across all maps "
+            f"({skipped_maps} maps skipped)."
+        )
+    return f"Recalculated {recalculated_scores} best scores on beatmap {bmap.id}."
+
+
+async def _refresh_recalculated_user_stats(
+    affected_user_modes: dict[int, set[GameMode]],
+    repos: Any,
+) -> None:
+    """Refresh stats for a bounded batch of users touched by score recalculation."""
     for user_id, modes in affected_user_modes.items():
         user = await repos.users.fetch_one(id=user_id)
         for mode in modes:
@@ -1247,13 +1192,78 @@ async def recalc(ctx: Context) -> str | None:
         if online_player is not None:
             await online_player.stats_from_sql_full()
 
-    log(
-        f"Completed in-game recalc for beatmap #{bmap.id}: "
-        f"{len(scores)} scores, {len(affected_user_modes)} users, "
-        f"{time.monotonic() - started_at:.2f}s.",
-        Ansi.LGREEN,
+    affected_user_modes.clear()
+
+
+async def _recalculate_map_scores(
+    *,
+    map_id: int,
+    map_md5: str,
+    repos: Any,
+    affected_user_modes: dict[int, set[GameMode]],
+) -> tuple[int, bool]:
+    score_count = await repos.scores.fetch_count(
+        map_md5=map_md5,
+        status=SubmissionStatus.BEST,
+        include_hidden_players=True,
     )
-    return f"Recalculated {len(scores)} best scores on beatmap {bmap.id}."
+    if score_count == 0:
+        return 0, True
+
+    if not await ensure_osu_file_is_available(map_id, expected_md5=map_md5):
+        log(
+            f"Beatmap file unavailable for recalc of beatmap #{map_id}.",
+            Ansi.LYELLOW,
+        )
+        return 0, False
+
+    last_score_id = 0
+    recalculated = 0
+    while True:
+        scores = await repos.scores.fetch_many(
+            map_md5=map_md5,
+            status=SubmissionStatus.BEST,
+            after_id=last_score_id,
+            page_size=RECALC_BATCH_SIZE,
+            include_hidden_players=True,
+        )
+        if not scores:
+            break
+
+        score_args = [
+            ScoreParams(
+                mode=GameMode(score.mode).as_vanilla,
+                mods=int(score.mods),
+                combo=score.max_combo,
+                ngeki=score.ngeki,
+                n300=score.n300,
+                nkatu=score.nkatu,
+                n100=score.n100,
+                n50=score.n50,
+                nmiss=score.nmiss,
+            )
+            for score in scores
+        ]
+        results = await asyncio.to_thread(
+            PerformanceService().calculate_performances,
+            osu_file_path=str(BEATMAPS_PATH / f"{map_id}.osu"),
+            scores=score_args,
+        )
+        for score, result in zip(scores, results, strict=True):
+            await repos.scores.partial_update(
+                score.id,
+                pp=min(result.performance.pp, 9999.999),
+            )
+            affected_user_modes.setdefault(score.userid, set()).add(
+                GameMode(score.mode),
+            )
+        if len(affected_user_modes) >= 1000:
+            await _refresh_recalculated_user_stats(affected_user_modes, repos)
+        recalculated += len(scores)
+        last_score_id = scores[-1].id
+        assert last_score_id is not None
+
+    return recalculated, True
 
 
 @command(Privileges.DEVELOPER, hidden=True)
@@ -3196,13 +3206,13 @@ async def clan_list(ctx: Context) -> str | None:
     else:
         offset = 0
 
-    all_clans = await get_legacy_repositories().clans.fetch_many(
-        page=None,
-        page_size=None,
-    )
-    num_clans = len(all_clans)
+    clans = get_legacy_repositories().clans
+    num_clans = await clans.fetch_count()
     if offset >= num_clans:
         return "No clans found."
+
+    page = offset // 25 + 1
+    all_clans = await clans.fetch_many(page=page, page_size=25)
 
     msg = [f"bancho.py clans listing ({num_clans} total)."]
 

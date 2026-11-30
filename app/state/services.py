@@ -5,6 +5,7 @@ import logging
 import pickle
 import re
 import secrets
+from collections import OrderedDict
 from collections.abc import AsyncGenerator
 from collections.abc import Mapping
 from collections.abc import MutableMapping
@@ -99,7 +100,7 @@ country_codes = {
 
 class IPResolver:
     def __init__(self) -> None:
-        self.cache: MutableMapping[str, IPAddress] = {}
+        self.cache: MutableMapping[str, IPAddress] = OrderedDict()
 
     def get_ip(self, headers: Mapping[str, str]) -> IPAddress:
         """Resolve the IP address from the headers."""
@@ -116,6 +117,11 @@ class IPResolver:
         if ip is None:
             ip = ipaddress.ip_address(ip_str)
             self.cache[ip_str] = ip
+            if len(self.cache) > 4096:
+                assert isinstance(self.cache, OrderedDict)
+                self.cache.popitem(last=False)
+        elif isinstance(self.cache, OrderedDict):
+            self.cache.move_to_end(ip_str)
 
         return ip
 

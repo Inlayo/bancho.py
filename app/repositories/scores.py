@@ -32,6 +32,7 @@ from app.constants.score_statuses import SubmissionStatus
 from app.constants.scoring_metrics import ScoringMetric
 from app.repositories import Base
 from app.repositories.clans import ClansTable
+from app.repositories.maps import MapServer
 from app.repositories.maps import MapsTable
 from app.repositories.users import UsersTable
 
@@ -1011,6 +1012,29 @@ class ScoresRepository:
         assert rec is not None
         return int(rec["count"])
 
+    async def fetch_maps_with_best_scores(
+        self,
+        *,
+        after_map_id: int,
+        limit: int,
+    ) -> list[tuple[int, str]]:
+        """Fetch a bounded, stable batch of maps that have best scores."""
+        select_stmt = (
+            select(MapsTable.id, MapsTable.md5)
+            .select_from(MapsTable)
+            .join(ScoresTable, ScoresTable.map_md5 == MapsTable.md5)
+            .where(
+                MapsTable.id > after_map_id,
+                MapsTable.server == MapServer.OSU,
+                ScoresTable.status == SubmissionStatus.BEST.value,
+            )
+            .group_by(MapsTable.id, MapsTable.md5)
+            .order_by(MapsTable.id.asc())
+            .limit(limit)
+        )
+        rows = await self._database.fetch_all(select_stmt)
+        return [(int(row["id"]), str(row["md5"])) for row in rows]
+
     async def fetch_many(
         self,
         map_md5: str | None = None,
@@ -1021,6 +1045,7 @@ class ScoresRepository:
         page: int | None = None,
         page_size: int | None = None,
         *,
+        after_id: int | None = None,
         include_hidden_players: bool,
         always_visible_player_id: int | None = None,
     ) -> list[Score]:
@@ -1040,7 +1065,13 @@ class ScoresRepository:
             select_stmt = select_stmt.where(ScoresTable.mode == mode)
         if user_id is not None:
             select_stmt = select_stmt.where(ScoresTable.userid == user_id)
-        if page is not None and page_size is not None:
+        if after_id is not None and page_size is not None:
+            select_stmt = (
+                select_stmt.where(ScoresTable.id > after_id)
+                .order_by(ScoresTable.id.asc())
+                .limit(page_size)
+            )
+        elif page is not None and page_size is not None:
             select_stmt = select_stmt.limit(page_size).offset((page - 1) * page_size)
 
         scores = await self._database.fetch_all(select_stmt)

@@ -15,6 +15,7 @@ from app import settings
 from app.discord import format_audit_event
 from app.discord import send_audit_log
 from app.repositories.users import UsersRepository
+from app.state.cache import cache_password
 
 TOKEN_EXPIRY_SECONDS = 60 * 60
 
@@ -204,7 +205,7 @@ class EmailAuthService:
 
         password_md5 = hashlib.md5(password.encode()).hexdigest().encode()
         password_bcrypt = bcrypt.hashpw(password_md5, bcrypt.gensalt())
-        self.password_cache[password_bcrypt] = password_md5
+        cache_password(self.password_cache, password_bcrypt, password_md5)
         await self.users.partial_update(id=user.id, pw_bcrypt=password_bcrypt)
         await self._delete_token("reset", token)
         return True

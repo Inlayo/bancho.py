@@ -109,12 +109,41 @@ async def api_get_beatmaps(**params: Any) -> BeatmapApiResponse:
     return {"data": None, "status_code": response.status_code}
 
 
-@retry(reraise=True, stop=stop_after_attempt(3))
-async def api_get_osu_file(beatmap_id: int) -> bytes:
-    url = f"https://old.ppy.sh/osu/{beatmap_id}"
-    response = await app.state.services.http_client.get(url)
-    response.raise_for_status()
-    return response.read()
+async def api_get_osu_file(
+    beatmap_id: int,
+    expected_md5: str | None = None,
+) -> bytes:
+    """Fetch a beatmap file from osu! or a compatible mirror."""
+    urls = (
+        f"https://old.ppy.sh/osu/{beatmap_id}",
+        f"https://osu.direct/api/osu/{beatmap_id}",
+    )
+    errors: list[str] = []
+
+    for url in urls:
+        try:
+            response = await app.state.services.http_client.get(url)
+            response.raise_for_status()
+            data = response.content
+            if not data.lstrip(b"\xef\xbb\xbf \t\r\n").startswith(
+                b"osu file format v",
+            ):
+                errors.append(f"{url}: response was not an .osu file")
+                continue
+            if (
+                expected_md5 is not None
+                and hashlib.md5(data).hexdigest() != expected_md5
+            ):
+                errors.append(f"{url}: beatmap checksum did not match")
+                continue
+            return data
+        except httpx.HTTPError as exc:
+            errors.append(f"{url}: {exc}")
+
+    raise RuntimeError(
+        f"Unable to fetch beatmap file {beatmap_id} from configured sources: "
+        + "; ".join(errors),
+    )
 
 
 def disk_has_expected_osu_file(
@@ -151,11 +180,9 @@ async def ensure_osu_file_is_available(
         return True
 
     try:
-        latest_osu_file = await api_get_osu_file(beatmap_id)
-    except httpx.HTTPStatusError:
-        return False
-    except Exception:
-        log(f"Failed to fetch osu file for {beatmap_id}", Ansi.LRED)
+        latest_osu_file = await api_get_osu_file(beatmap_id, expected_md5)
+    except Exception as exc:
+        log(f"Failed to fetch osu file for {beatmap_id}: {exc}", Ansi.LRED)
         return False
 
     write_osu_file_to_disk(beatmap_id, latest_osu_file)
@@ -623,7 +650,7 @@ class BeatmapSet:
 
         try:
             api_data = await api_get_beatmaps(s=self.id)
-        except (httpx.TransportError, httpx.DecodingError):
+        except httpx.TransportError, httpx.DecodingError:
             # NOTE: TransportError is directly caused by the API being unavailable
 
             # NOTE: DecodingError is caused by the API returning HTML and
@@ -960,12 +987,37 @@ class BeatmapSet:
 def cache_beatmap(beatmap: Beatmap) -> None:
     """Add the beatmap to the cache."""
     app.state.cache.beatmap[beatmap.md5] = beatmap
+    app.state.cache.beatmap.move_to_end(beatmap.md5)
     app.state.cache.beatmap[beatmap.id] = beatmap
+    app.state.cache.beatmap.move_to_end(beatmap.id)
+
+    # Each difficulty is stored under both its id and checksum.
+    while len(app.state.cache.beatmap) > 2048:
+        oldest_key, oldest_map = app.state.cache.beatmap.popitem(last=False)
+        other_key: str | int = (
+            oldest_map.id if isinstance(oldest_key, str) else oldest_map.md5
+        )
+        if app.state.cache.beatmap.get(other_key) is oldest_map:
+            del app.state.cache.beatmap[other_key]
 
 
 def cache_beatmap_set(beatmap_set: BeatmapSet) -> None:
     """Add the beatmap set, and each beatmap to the cache."""
     app.state.cache.beatmapset[beatmap_set.id] = beatmap_set
+    app.state.cache.beatmapset.move_to_end(beatmap_set.id)
+
+    while (
+        len(app.state.cache.beatmapset) > 64
+        or sum(
+            len(cached_set.maps) for cached_set in app.state.cache.beatmapset.values()
+        )
+        > 512
+    ):
+        _, old_set = app.state.cache.beatmapset.popitem(last=False)
+        for old_map in old_set.maps:
+            for key in (old_map.id, old_map.md5):
+                if app.state.cache.beatmap.get(key) is old_map:
+                    del app.state.cache.beatmap[key]
 
     for beatmap in beatmap_set.maps:
         cache_beatmap(beatmap)
