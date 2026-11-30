@@ -75,6 +75,10 @@ class UserMemoRequest(BaseModel):
     memo: str | None = Field(default=None, max_length=2000)
 
 
+class AdminAlertRequest(BaseModel):
+    message: str = Field(min_length=1, max_length=500)
+
+
 class WipeScoresRequest(BaseModel):
     mode: int | None = None
 
@@ -239,6 +243,87 @@ async def get_admin_user(
             "stats": user_stats,
         },
     )
+
+
+@router.post("/admin/alerts")
+async def send_admin_alert(
+    args: AdminAlertRequest,
+    *,
+    actor: Annotated[
+        User | None,
+        Depends(actors.get_optional_actor),
+    ],
+) -> Success[dict[str, int]] | Failure:
+    denied = _require_admin(actor)
+    if denied is not None:
+        return denied
+    assert actor is not None
+
+    message = args.message.strip()
+    if not message or "\n" in message or "\r" in message:
+        return responses.failure(
+            message="Alert must contain 1-500 characters on one line.",
+            status_code=status.HTTP_400_BAD_REQUEST,
+        )
+
+    recipient_count = sum(
+        1
+        for player in app.state.sessions.players
+        if player.is_online and not player.is_bot_client
+    )
+    app.state.sessions.players.enqueue(app.packets.notification(message))
+    send_audit_log(
+        format_audit_event(
+            "Server alert sent",
+            actor=f"{actor.name} (id: {actor.id})",
+            recipients=str(recipient_count),
+            message=message,
+        ),
+        category="admin",
+    )
+    return responses.success({"recipients": recipient_count})
+
+
+@router.post("/admin/users/{user_id}/alert")
+async def send_admin_user_alert(
+    user_id: int,
+    args: AdminAlertRequest,
+    *,
+    actor: Annotated[
+        User | None,
+        Depends(actors.get_optional_actor),
+    ],
+) -> Success[dict[str, int | str]] | Failure:
+    denied = _require_admin(actor)
+    if denied is not None:
+        return denied
+    assert actor is not None
+
+    message = args.message.strip()
+    if not message or "\n" in message or "\r" in message:
+        return responses.failure(
+            message="Alert must contain 1-500 characters on one line.",
+            status_code=status.HTTP_400_BAD_REQUEST,
+        )
+
+    target = app.state.sessions.players.get(id=user_id)
+    if target is None or target.is_bot_client:
+        return responses.failure(
+            message="Player must be online to receive an alert.",
+            status_code=status.HTTP_409_CONFLICT,
+        )
+
+    target.enqueue(app.packets.notification(message))
+    send_audit_log(
+        format_audit_event(
+            "Player alert sent",
+            actor=f"{actor.name} (id: {actor.id})",
+            target=f"{target.name} (id: {target.id})",
+            message=message,
+        ),
+        category="admin",
+    )
+    return responses.success({"id": target.id, "name": target.name})
 
 
 @router.put("/admin/users/{user_id}/memo")
