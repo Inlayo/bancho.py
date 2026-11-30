@@ -190,7 +190,7 @@ class Players(list[Player]):
         player = await get_legacy_repositories().users.fetch_one(
             id=id,
             name=name,
-            fetch_all_fields=True,
+            include_api_key=True,
         )
         if player is None:
             return None

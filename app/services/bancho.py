@@ -40,7 +40,6 @@ class BanchoAuthenticationService:
     ) -> User | None:
         user_info = await self.users.fetch_one(
             name=username,
-            fetch_all_fields=True,
         )
         if user_info is None:
             return None

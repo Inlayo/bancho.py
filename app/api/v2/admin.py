@@ -234,7 +234,7 @@ async def get_admin_user(
     if denied is not None:
         return denied
 
-    user = await users.fetch_one(id=user_id)
+    user = await users.fetch_one(id=user_id, include_email=True)
     if user is None:
         return responses.failure(
             message="Player not found.",
@@ -448,7 +448,7 @@ async def send_admin_password_reset(
         return denied
     assert actor is not None
 
-    target = await users.fetch_one(id=user_id)
+    target = await users.fetch_one(id=user_id, include_email=True)
     if target is None:
         return responses.failure(
             message="Player not found.",

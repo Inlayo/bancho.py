@@ -179,16 +179,20 @@ class UsersRepository:
         id: int | None = None,
         name: str | None = None,
         email: str | None = None,
-        fetch_all_fields: bool = False,  # TODO: probably remove this if possible
+        *,
+        include_email: bool = False,
+        include_api_key: bool = False,
     ) -> User | None:
-        """Fetch a single user from the database."""
+        """Fetch a user, selecting sensitive account fields only on request."""
         if id is None and name is None and email is None:
             raise ValueError("Must provide at least one parameter.")
 
-        if fetch_all_fields:
-            select_stmt = select(UsersTable)
-        else:
-            select_stmt = select(*READ_PARAMS)
+        fields = list(READ_PARAMS)
+        if include_email:
+            fields.append(UsersTable.email)
+        if include_api_key:
+            fields.append(UsersTable.api_key)
+        select_stmt = select(*fields)
 
         if id is not None:
             select_stmt = select_stmt.where(UsersTable.id == id)
@@ -201,6 +205,12 @@ class UsersRepository:
 
         user = await self._database.fetch_one(select_stmt)
         return self._deserialize_user(user) if user is not None else None
+
+    async def fetch_email(self, user_id: int) -> str | None:
+        """Fetch only a user's email for privileged account management."""
+        return await self._database.fetch_val(
+            select(UsersTable.email).where(UsersTable.id == user_id),
+        )
 
     async def fetch_password_hash(
         self,
@@ -282,6 +292,7 @@ class UsersRepository:
         include_hidden: bool = False,
         always_visible_id: int | None = None,
     ) -> list[SearchUser]:
+        """Search public players, returning only autocomplete-sized results."""
         select_stmt = select(UsersTable.id, UsersTable.name)
 
         if not include_hidden:
@@ -290,7 +301,9 @@ class UsersRepository:
             )
 
         if name is not None:
-            name_filter = UsersTable.name.like(f"%{name}%")
+            # Player search is an autocomplete; prefix matching lets MySQL use
+            # the unique name index instead of scanning every account.
+            name_filter = UsersTable.name.startswith(name, autoescape=True)
             user_id = self._user_id_search_value(name)
             if user_id is not None:
                 select_stmt = select_stmt.where(
@@ -307,6 +320,7 @@ class UsersRepository:
         else:
             select_stmt = select_stmt.order_by(UsersTable.id.asc())
 
+        select_stmt = select_stmt.limit(8)
         users = await self._database.fetch_all(select_stmt)
         return [self._deserialize_search_user(user) for user in users]
 

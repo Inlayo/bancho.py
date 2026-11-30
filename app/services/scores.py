@@ -61,9 +61,6 @@ class ScoresService:
         limit: int,
         viewer: User | None,
     ) -> list[dict[str, object]]:
-        viewer_is_staff = (
-            viewer is not None and viewer.priv & Privileges.STAFF.value != 0
-        )
         return await self.scores.fetch_top_play_rows(
             mode=int(mode),
             limit=limit,
@@ -72,8 +69,8 @@ class ScoresService:
                 RankedStatus.Approved.value,
             ],
             minimum_pp=0,
-            include_hidden_players=viewer_is_staff,
-            always_visible_player_id=viewer.id if viewer is not None else None,
+            include_hidden_players=False,
+            always_visible_player_id=None,
         )
 
     async def fetch_scores(
