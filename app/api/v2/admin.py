@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import time
 from collections import Counter
 from datetime import datetime
 from datetime import timedelta
@@ -28,6 +29,7 @@ from app.constants.beatmap_statuses import RankedStatus
 from app.constants.gamemodes import GameMode
 from app.constants.privileges import Privileges
 from app.constants.privileges import describe_privileges
+from app.constants.score_statuses import SubmissionStatus
 from app.discord import format_audit_event
 from app.discord import send_audit_log
 from app.objects.beatmap import Beatmap
@@ -39,6 +41,7 @@ from app.repositories.scores import ScoresRepository
 from app.repositories.stats import StatsRepository
 from app.repositories.users import User
 from app.repositories.users import UsersRepository
+from app.services.email_auth import EmailAuthService
 
 router = APIRouter()
 
@@ -71,12 +74,20 @@ class RestrictionRequest(BaseModel):
     reason: str = Field(min_length=3, max_length=500)
 
 
+class SilenceRequest(RestrictionRequest):
+    duration_hours: int = Field(ge=1, le=720)
+
+
 class UserMemoRequest(BaseModel):
     memo: str | None = Field(default=None, max_length=2000)
 
 
 class AdminAlertRequest(BaseModel):
     message: str = Field(min_length=1, max_length=500)
+
+
+class SupporterGrantRequest(BaseModel):
+    duration_days: int = Field(ge=1, le=365)
 
 
 class WipeScoresRequest(BaseModel):
@@ -239,10 +250,99 @@ async def get_admin_user(
             "country": user.country,
             "creation_time": user.creation_time,
             "latest_activity": user.latest_activity,
+            "donor_end": user.donor_end,
+            "silence_end": user.silence_end,
+            "email_available": bool(user.email),
             "admin_note": user.admin_note,
             "stats": user_stats,
         },
     )
+
+
+@router.post("/admin/users/{user_id}/silence")
+async def silence_admin_user(
+    user_id: int,
+    args: SilenceRequest,
+    *,
+    actor: Annotated[User | None, Depends(actors.get_optional_actor)],
+) -> Success[dict[str, int | str]] | Failure:
+    denied = _require_admin(actor)
+    if denied is not None:
+        return denied
+    assert actor is not None
+    if user_id == actor.id:
+        return responses.failure(
+            message="You cannot silence your own account.",
+            status_code=status.HTTP_400_BAD_REQUEST,
+        )
+    target = await _load_target_player(user_id)
+    if target is None or target.is_bot_client:
+        return responses.failure(message="Player not found.", status_code=status.HTTP_404_NOT_FOUND)
+    if not _can_manage_target(actor, int(target.priv)):
+        return responses.failure(
+            message="Only developers can manage staff accounts.",
+            status_code=status.HTTP_403_FORBIDDEN,
+        )
+    admin = await _load_target_player(actor.id)
+    if admin is None:
+        return responses.failure(
+            message="Administrator account could not be loaded.",
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+        )
+    reason = args.reason.strip()
+    if len(reason) < 3:
+        return responses.failure(
+            message="Reason must contain at least 3 characters.",
+            status_code=status.HTTP_400_BAD_REQUEST,
+        )
+    duration = args.duration_hours * 3600
+    await target.silence(admin=admin, duration=duration, reason=reason)
+    return responses.success({"id": target.id, "silence_end": target.silence_end})
+
+
+@router.post("/admin/users/{user_id}/unsilence")
+async def unsilence_admin_user(
+    user_id: int,
+    args: RestrictionRequest,
+    *,
+    actor: Annotated[User | None, Depends(actors.get_optional_actor)],
+) -> Success[dict[str, int | str]] | Failure:
+    denied = _require_admin(actor)
+    if denied is not None:
+        return denied
+    assert actor is not None
+    if user_id == actor.id:
+        return responses.failure(
+            message="You cannot change your own silence status.",
+            status_code=status.HTTP_400_BAD_REQUEST,
+        )
+    target = await _load_target_player(user_id)
+    if target is None or target.is_bot_client:
+        return responses.failure(message="Player not found.", status_code=status.HTTP_404_NOT_FOUND)
+    if not _can_manage_target(actor, int(target.priv)):
+        return responses.failure(
+            message="Only developers can manage staff accounts.",
+            status_code=status.HTTP_403_FORBIDDEN,
+        )
+    if not target.silenced:
+        return responses.failure(
+            message="Player is not silenced.",
+            status_code=status.HTTP_409_CONFLICT,
+        )
+    admin = await _load_target_player(actor.id)
+    if admin is None:
+        return responses.failure(
+            message="Administrator account could not be loaded.",
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+        )
+    reason = args.reason.strip()
+    if len(reason) < 3:
+        return responses.failure(
+            message="Reason must contain at least 3 characters.",
+            status_code=status.HTTP_400_BAD_REQUEST,
+        )
+    await target.unsilence(admin=admin, reason=reason)
+    return responses.success({"id": target.id, "silence_end": target.silence_end})
 
 
 @router.post("/admin/alerts")
@@ -324,6 +424,115 @@ async def send_admin_user_alert(
         category="admin",
     )
     return responses.success({"id": target.id, "name": target.name})
+
+
+@router.post("/admin/users/{user_id}/password-reset")
+async def send_admin_password_reset(
+    user_id: int,
+    *,
+    actor: Annotated[
+        User | None,
+        Depends(actors.get_optional_actor),
+    ],
+    users: Annotated[
+        UsersRepository,
+        Depends(api_dependencies.get_users_repository),
+    ],
+    email_auth_service: Annotated[
+        EmailAuthService,
+        Depends(api_dependencies.get_email_auth_service),
+    ],
+) -> Success[dict[str, int | str]] | Failure:
+    denied = _require_admin(actor)
+    if denied is not None:
+        return denied
+    assert actor is not None
+
+    target = await users.fetch_one(id=user_id)
+    if target is None:
+        return responses.failure(
+            message="Player not found.",
+            status_code=status.HTTP_404_NOT_FOUND,
+        )
+    if not _can_manage_target(actor, target.priv):
+        return responses.failure(
+            message="Only developers can manage staff accounts.",
+            status_code=status.HTTP_403_FORBIDDEN,
+        )
+    if not target.email:
+        return responses.failure(
+            message="Player has no email address.",
+            status_code=status.HTTP_409_CONFLICT,
+        )
+
+    try:
+        await email_auth_service.send_password_reset(target.email)
+    except RuntimeError:
+        return responses.failure(
+            message="Password reset email could not be sent.",
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        )
+
+    send_audit_log(
+        format_audit_event(
+            "Password reset email requested by administrator",
+            actor=f"{actor.name} (id: {actor.id})",
+            target=f"{target.name} (id: {target.id})",
+        ),
+        category="admin",
+    )
+    return responses.success({"id": target.id, "status": "sent"})
+
+
+@router.post("/admin/users/{user_id}/supporter")
+async def grant_admin_user_supporter(
+    user_id: int,
+    args: SupporterGrantRequest,
+    *,
+    actor: Annotated[
+        User | None,
+        Depends(actors.get_optional_actor),
+    ],
+    users: Annotated[
+        UsersRepository,
+        Depends(api_dependencies.get_users_repository),
+    ],
+) -> Success[dict[str, int | str]] | Failure:
+    denied = _require_admin(actor)
+    if denied is not None:
+        return denied
+    assert actor is not None
+
+    target = await _load_target_player(user_id)
+    if target is None or target.is_bot_client:
+        return responses.failure(
+            message="Player not found.",
+            status_code=status.HTTP_404_NOT_FOUND,
+        )
+    if not _can_manage_target(actor, int(target.priv)):
+        return responses.failure(
+            message="Only developers can manage staff accounts.",
+            status_code=status.HTTP_403_FORBIDDEN,
+        )
+
+    now = int(time.time())
+    donor_end = max(now, target.donor_end) + args.duration_days * 86_400
+    target.donor_end = donor_end
+    await users.partial_update(id=target.id, donor_end=donor_end)
+    await target.add_privs(Privileges.SUPPORTER)
+    send_audit_log(
+        format_audit_event(
+            "Supporter status granted",
+            actor=f"{actor.name} (id: {actor.id})",
+            target=f"{target.name} (id: {target.id})",
+            duration_days=args.duration_days,
+            donor_end=donor_end,
+        ),
+        category="admin",
+    )
+    return responses.success(
+        {"id": target.id, "donor_end": donor_end},
+    )
 
 
 @router.put("/admin/users/{user_id}/memo")
@@ -650,6 +859,118 @@ async def wipe_admin_user_scores(
     return responses.success(
         {"id": user_id, "mode": args.mode, "deleted_scores": len(score_ids)},
     )
+
+
+@router.delete("/admin/users/{user_id}/scores/{score_id}")
+async def delete_admin_user_score(
+    user_id: int,
+    score_id: int,
+    args: RestrictionRequest,
+    *,
+    actor: Annotated[User | None, Depends(actors.get_optional_actor)],
+    scores: Annotated[
+        ScoresRepository,
+        Depends(api_dependencies.get_scores_repository),
+    ],
+    stats: Annotated[
+        StatsRepository,
+        Depends(api_dependencies.get_stats_repository),
+    ],
+    maps: Annotated[
+        MapsRepository,
+        Depends(api_dependencies.get_maps_repository),
+    ],
+) -> Success[dict[str, int]] | Failure:
+    denied = _require_admin(actor)
+    if denied is not None:
+        return denied
+    assert actor is not None
+
+    target = await _load_target_player(user_id)
+    score = await scores.fetch_one(score_id)
+    if target is None or target.is_bot_client or score is None or score.userid != user_id:
+        return responses.failure(
+            message="Player score not found.",
+            status_code=status.HTTP_404_NOT_FOUND,
+        )
+    if not _can_manage_target(actor, int(target.priv)):
+        return responses.failure(
+            message="Only developers can manage staff accounts.",
+            status_code=status.HTTP_403_FORBIDDEN,
+        )
+    reason = args.reason.strip()
+    if len(reason) < 3:
+        return responses.failure(
+            message="Reason must contain at least 3 characters.",
+            status_code=status.HTTP_400_BAD_REQUEST,
+        )
+    if score.status == SubmissionStatus.BEST.value:
+        return responses.failure(
+            message="Top scores cannot be deleted individually. Use the mode score wipe to keep ranking statistics consistent.",
+            status_code=status.HTTP_409_CONFLICT,
+        )
+
+    stat = await stats.fetch_one(user_id, score.mode)
+    if stat is None:
+        return responses.failure(
+            message="Player statistics for this score mode were not found.",
+            status_code=status.HTTP_409_CONFLICT,
+        )
+    beatmap = await maps.fetch_one(md5=score.map_md5)
+    passed = score.status != SubmissionStatus.FAILED.value
+    if (
+        passed
+        and beatmap is not None
+        and beatmap.status
+        in (
+            RankedStatus.Ranked.value,
+            RankedStatus.Approved.value,
+            RankedStatus.Loved.value,
+        )
+        and score.max_combo >= stat.max_combo
+    ):
+        return responses.failure(
+            message="This score may determine the player's max combo. Remove it with a mode score wipe to keep statistics consistent.",
+            status_code=status.HTTP_409_CONFLICT,
+        )
+
+    total_hits = score.n300 + score.n100 + score.n50
+    if GameMode(score.mode).as_vanilla in (1, 3):
+        total_hits += score.ngeki + score.nkatu
+
+    async with app.state.services.database.transaction():
+        await scores.delete_one(score_id, user_id)
+        await stats.partial_update(
+            player_id=user_id,
+            mode=score.mode,
+            tscore=max(0, stat.tscore - score.score),
+            plays=max(0, stat.plays - 1),
+            playtime=max(0, stat.playtime - score.time_elapsed // 1000),
+            total_hits=max(0, stat.total_hits - total_hits),
+        )
+        if beatmap is not None:
+            await maps.partial_update(
+                beatmap.id,
+                plays=max(0, beatmap.plays - 1),
+                passes=max(0, beatmap.passes - int(passed)),
+            )
+
+    target.recent_scores[GameMode(score.mode)] = None
+    await target.stats_from_sql_full()
+    if target.is_online:
+        app.state.sessions.players.enqueue(app.packets.user_stats(target))
+    send_audit_log(
+        format_audit_event(
+            "Player score deleted",
+            actor=f"{actor.name} (id: {actor.id})",
+            target=f"{target.name} (id: {target.id})",
+            score_id=str(score_id),
+            mode=str(score.mode),
+            reason=reason,
+        ),
+        category="admin",
+    )
+    return responses.success({"id": user_id, "score_id": score_id})
 
 
 @router.get("/admin/maps/{map_id}")

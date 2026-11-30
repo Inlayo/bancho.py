@@ -1015,6 +1015,14 @@ class ScoresRepository:
         _score = await self._database.fetch_one(select_stmt)
         return self._deserialize_score(_score) if _score is not None else None
 
+    async def delete_one(self, id: int, user_id: int) -> None:
+        """Delete one score only when it still belongs to the expected user."""
+        delete_stmt = delete(ScoresTable).where(
+            ScoresTable.id == id,
+            ScoresTable.userid == user_id,
+        )
+        await self._database.execute(delete_stmt)
+
     async def delete_user_scores(
         self,
         user_id: int,

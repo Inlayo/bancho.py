@@ -40,8 +40,9 @@ async def _remove_expired_donation_privileges(interval: int) -> None:
         expired_donors = await app.state.services.database.fetch_all(
             "SELECT id FROM users "
             "WHERE donor_end <= UNIX_TIMESTAMP() "
+            "AND donor_end > 0 "
             "AND priv & :donor_priv",
-            {"donor_priv": Privileges.DONATOR.value},
+            {"donor_priv": Privileges.SUPPORTER.value},
         )
 
         for expired_donor in expired_donors:
@@ -52,7 +53,7 @@ async def _remove_expired_donation_privileges(interval: int) -> None:
             assert player is not None
 
             # TODO: perhaps make a `revoke_donor` method?
-            await player.remove_privs(Privileges.DONATOR)
+            await player.remove_privs(Privileges.SUPPORTER)
             player.donor_end = 0
             await app.state.services.database.execute(
                 "UPDATE users SET donor_end = 0 WHERE id = :id",
