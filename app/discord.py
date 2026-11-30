@@ -25,7 +25,8 @@ _AUDIT_EMBED_VALUE_LIMIT = 6000
 _AUDIT_EMBED_FIELD_LIMIT = 25
 
 
-def _redact_audit_value(name: str, value: str) -> str:
+def _redact_audit_value(name: str, value: Any) -> str:
+    value = str(value)
     value = value.replace("\r\n", "\n").replace("\r", "\n")
     if not value.strip():
         return ""
@@ -53,7 +54,7 @@ def _split_audit_value(value: str) -> list[str]:
     return parts
 
 
-def format_audit_event(action: str, **fields: str) -> Embed:
+def format_audit_event(action: str, **fields: Any) -> Embed:
     """Create a readable audit-log embed with safely redacted details."""
     normalized_action = action.casefold()
     if any(
