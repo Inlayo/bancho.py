@@ -212,7 +212,7 @@ class DirectSearchService:
                 if not isinstance(payload, list):
                     continue
                 beatmap_sets = self._payload_to_sets(payload)
-            except httpx.HTTPError, KeyError, TypeError, ValueError:
+            except (httpx.HTTPError, KeyError, TypeError, ValueError):
                 continue
 
             if beatmap_sets:
@@ -406,7 +406,7 @@ class DirectSearchService:
 
         try:
             beatmap_sets = self._osu_api_v2_payload_to_sets(raw_sets)
-        except KeyError, TypeError, ValueError:
+        except (KeyError, TypeError, ValueError):
             return None
 
         return DirectSearchResult(

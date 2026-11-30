@@ -650,7 +650,7 @@ class BeatmapSet:
 
         try:
             api_data = await api_get_beatmaps(s=self.id)
-        except httpx.TransportError, httpx.DecodingError:
+        except (httpx.TransportError, httpx.DecodingError):
             # NOTE: TransportError is directly caused by the API being unavailable
 
             # NOTE: DecodingError is caused by the API returning HTML and
