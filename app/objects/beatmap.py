@@ -422,6 +422,28 @@ class Beatmap:
         return bmap
 
     @classmethod
+    async def from_md5_cached(cls, md5: str, set_id: int = -1) -> Beatmap | None:
+        """Fetch cached or stored map data without waiting for external updates."""
+        bmap = await cls._from_md5_cache(md5)
+        if bmap is not None:
+            return bmap
+
+        if set_id <= 0:
+            map_row = await get_legacy_repositories().maps.fetch_one(md5=md5)
+            if map_row is None:
+                return None
+            set_id = map_row.set_id
+
+        map_set = await BeatmapSet._from_bsid_cache(set_id)
+        if map_set is None:
+            map_set = await BeatmapSet._from_bsid_sql(set_id)
+        if map_set is None:
+            return None
+
+        cache_beatmap_set(map_set)
+        return await cls._from_md5_cache(md5)
+
+    @classmethod
     async def from_bid(cls, bid: int) -> Beatmap | None:
         """Fetch a map from the cache, database, or osuapi by id."""
         bmap = await cls._from_bid_cache(bid)

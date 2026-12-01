@@ -45,7 +45,7 @@ BEATMAPS_PATH = Path.cwd() / ".data/osu"
 class Context:
     database: databases.Database
     redis: aioredis.Redis
-    beatmaps: dict[int, Beatmap] = field(default_factory=dict)
+    beatmaps: dict[tuple[int, str], Beatmap] = field(default_factory=dict)
 
 
 def divide_chunks(values: list[T], n: int) -> Iterator[list[T]]:
@@ -58,10 +58,11 @@ async def recalculate_score(
     beatmap_path: Path,
     ctx: Context,
 ) -> None:
-    beatmap = ctx.beatmaps.get(score["map_id"])
+    beatmap_key = (score["map_id"], score["map_md5"])
+    beatmap = ctx.beatmaps.get(beatmap_key)
     if beatmap is None:
         beatmap = Beatmap(path=str(beatmap_path))
-        ctx.beatmaps[score["map_id"]] = beatmap
+        ctx.beatmaps[beatmap_key] = beatmap
 
     calculator = Calculator(
         mode=GameMode(score["mode"]).as_vanilla,
@@ -80,7 +81,7 @@ async def recalculate_score(
     if math.isnan(new_pp) or math.isinf(new_pp):
         new_pp = 0.0
 
-    new_pp = min(new_pp, 9999.999)
+    new_pp = min(max(new_pp, 0.0), 9999.999)
 
     await ctx.database.execute(
         "UPDATE scores SET pp = :new_pp WHERE id = :id",

@@ -17,6 +17,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.openapi.utils import get_openapi
 from fastapi.requests import Request
 from fastapi.responses import Response
+from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.base import RequestResponseEndpoint
 from starlette.requests import ClientDisconnect
 
@@ -124,6 +125,30 @@ async def lifespan(asgi_app: BanchoAPI) -> AsyncIterator[None]:
 
 
 def init_exception_handlers(asgi_app: BanchoAPI) -> None:
+    @asgi_app.exception_handler(StarletteHTTPException)
+    async def handle_http_exception(
+        request: Request,
+        exc: StarletteHTTPException,
+    ) -> Response:
+        # The legacy score endpoint can receive incomplete multipart bodies
+        # when the client exits during submission. A score failure body is
+        # understood by osu!, while an HTTP 400 only creates a client error.
+        if (
+            request.url.path == "/web/osu-submit-modular-selector.php"
+            and exc.status_code == status.HTTP_400_BAD_REQUEST
+        ):
+            log(
+                f"Rejected incomplete score submission: {exc.detail}",
+                Ansi.LYELLOW,
+            )
+            return Response(b"error: no")
+
+        return ORJSONResponse(
+            content={"detail": exc.detail},
+            status_code=exc.status_code,
+            headers=exc.headers,
+        )
+
     @asgi_app.exception_handler(RequestValidationError)
     async def handle_validation_error(
         request: Request,

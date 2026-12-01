@@ -11,6 +11,7 @@ from typing import Literal
 from urllib.parse import unquote
 
 import httpx
+from fastapi import BackgroundTasks
 from fastapi import status
 from fastapi.datastructures import FormData
 from fastapi.datastructures import UploadFile
@@ -74,6 +75,7 @@ from app.services.score_submission import ScoreSubmissionRequest
 from app.services.score_submission import ScoreSubmissionService
 from app.services.screenshots import ScreenshotService
 from app.services.screenshots import ScreenshotUploadResultCode
+from app.state.cache import cache_map_md5
 
 BEATMAPS_PATH = SystemPath.cwd() / ".data/osu"
 SCREENSHOTS_PATH = SystemPath.cwd() / ".data/ss"
@@ -84,12 +86,71 @@ router = APIRouter(
     default_response_class=Response,
 )
 
+_queued_beatmap_set_indexing: set[int] = set()
+_queued_beatmap_md5_indexing: set[str] = set()
+_beatmap_index_semaphore = asyncio.Semaphore(2)
+
+
+def _queue_beatmap_set_indexing(
+    background_tasks: BackgroundTasks,
+    set_id: int,
+) -> None:
+    if set_id in _queued_beatmap_set_indexing:
+        return
+
+    _queued_beatmap_set_indexing.add(set_id)
+    background_tasks.add_task(_index_beatmap_set, set_id)
+
+
+async def _index_beatmap_set(set_id: int) -> None:
+    try:
+        async with _beatmap_index_semaphore:
+            beatmap_set = await BeatmapSet.from_bsid(set_id)
+            if beatmap_set is not None:
+                await ensure_osu_files_for_beatmap_set(beatmap_set)
+    except Exception as exc:
+        log(f"Failed to index beatmap set {set_id}: {exc}", Ansi.LRED)
+    finally:
+        _queued_beatmap_set_indexing.discard(set_id)
+
+
+def _queue_beatmap_md5_indexing(
+    background_tasks: BackgroundTasks,
+    map_md5: str,
+) -> None:
+    if map_md5 in _queued_beatmap_md5_indexing:
+        return
+
+    _queued_beatmap_md5_indexing.add(map_md5)
+    background_tasks.add_task(_index_beatmap_md5, map_md5)
+
+
+async def _index_beatmap_md5(map_md5: str) -> None:
+    try:
+        async with _beatmap_index_semaphore:
+            beatmap = await Beatmap.from_md5(map_md5)
+            if beatmap is not None:
+                await ensure_osu_files_for_beatmap_set(beatmap.set)
+            else:
+                cache_map_md5(app.state.cache.unsubmitted, map_md5)
+    except Exception as exc:
+        log(f"Failed to index beatmap {map_md5}: {exc}", Ansi.LRED)
+    finally:
+        _queued_beatmap_md5_indexing.discard(map_md5)
+
 
 """ /web/ handlers """
 
+# Optional client telemetry endpoints. The game expects these paths to exist,
+# but this server does not consume their payloads.
+@router.post("/web/osu-error.php")
+@router.post("/web/osu-session.php")
+async def osuClientTelemetry(request: Request) -> Response:
+    await request.body()
+    return Response(b"")
+
+
 # Unhandled endpoints:
-# POST /web/osu-error.php
-# POST /web/osu-session.php
 # POST /web/osu-osz2-bmsubmit-post.php
 # POST /web/osu-osz2-bmsubmit-upload.php
 # GET /web/osu-osz2-bmsubmit-getid.php
@@ -423,6 +484,7 @@ async def osuSearchHandler(
 @router.get("/web/osu-search-set.php")
 async def osuSearchSetHandler(
     *,
+    background_tasks: BackgroundTasks,
     username: str = Query(..., alias="u"),
     password_md5: str = Query(..., alias="h"),
     map_set_id: int | None = Query(None, alias="s"),
@@ -479,12 +541,7 @@ async def osuSearchSetHandler(
     if bmapset is None:
         return Response(b"")
 
-    try:
-        indexed_set = await BeatmapSet.from_bsid(bmapset.set_id)
-        if indexed_set is not None:
-            await ensure_osu_files_for_beatmap_set(indexed_set)
-    except Exception as exc:
-        log(f"Failed to index beatmap set {bmapset.set_id}: {exc}", Ansi.LRED)
+    _queue_beatmap_set_indexing(background_tasks, bmapset.set_id)
 
     rating = 10.0  # TODO: real data
 
@@ -897,6 +954,7 @@ def format_scores_response(leaderboard: BeatmapLeaderboardResult) -> bytes:
 @router.get("/web/osu-osz2-getscores.php")
 async def getScores(
     *,
+    background_tasks: BackgroundTasks,
     username: str = Query(..., alias="us"),
     password_md5: str = Query(..., alias="ha"),
     requesting_from_editor_song_select: bool = Query(..., alias="s"),
@@ -924,6 +982,16 @@ async def getScores(
     )
     if player is None:
         return Response(status_code=status.HTTP_401_UNAUTHORIZED)
+
+    # Respond using cached or stored map metadata. Refreshing expired mapsets
+    # can require many sequential external API requests, so queue that work
+    # after the leaderboard response has been sent.
+    bmap = await Beatmap.from_md5_cached(map_md5, set_id=map_set_id)
+    set_id = bmap.set_id if bmap is not None else map_set_id
+    if set_id > 0:
+        _queue_beatmap_set_indexing(background_tasks, set_id)
+    else:
+        _queue_beatmap_md5_indexing(background_tasks, map_md5)
 
     leaderboard = await beatmap_leaderboard_service.fetch_leaderboard(
         player=player,
@@ -1140,6 +1208,7 @@ async def get_screenshot(
 
 @router.get("/d/{map_set_id}")
 async def get_osz(
+    background_tasks: BackgroundTasks,
     map_set_id: str = Path(...),
 ) -> Response:
     """Handle a map download request (osu.ppy.sh/d/*)."""
@@ -1148,19 +1217,9 @@ async def get_osz(
         map_set_id = map_set_id[:-1]
 
     try:
-        beatmap_set = await asyncio.wait_for(
-            BeatmapSet.from_bsid(int(map_set_id)),
-            timeout=1.0,
-        )
-        if beatmap_set is not None:
-            await asyncio.wait_for(
-                ensure_osu_files_for_beatmap_set(beatmap_set),
-                timeout=1.0,
-            )
-    except TimeoutError:
-        log(f"Timed out while indexing beatmap set {map_set_id}.", Ansi.LYELLOW)
-    except Exception as exc:
-        log(f"Failed to index beatmap set {map_set_id}: {exc}", Ansi.LRED)
+        _queue_beatmap_set_indexing(background_tasks, int(map_set_id))
+    except ValueError:
+        log(f"Invalid beatmap set id {map_set_id}.", Ansi.LYELLOW)
 
     query_str = f"{map_set_id}?n={int(not no_video)}"
     endpoints = dict.fromkeys(

@@ -25,7 +25,7 @@ async def initialize_housekeeping_tasks() -> None:
             for task in (
                 _remove_expired_donation_privileges(interval=30 * 60),
                 _update_bot_status(interval=5 * 60),
-                _disconnect_ghosts(interval=OSU_CLIENT_MIN_PING_INTERVAL // 3),
+                _disconnect_ghosts(interval=OSU_CLIENT_MIN_PING_INTERVAL // 10),
             )
         },
     )
@@ -77,7 +77,9 @@ async def _disconnect_ghosts(interval: int) -> None:
         await asyncio.sleep(interval)
         current_time = time.time()
 
-        for player in app.state.sessions.players:
+        # logout() removes from the live collection, so iterate a snapshot to
+        # make sure adjacent stale sessions are all cleared in this pass.
+        for player in tuple(app.state.sessions.players):
             if current_time - player.last_recv_time > OSU_CLIENT_MIN_PING_INTERVAL:
                 log(f"Auto-dced {player}.", Ansi.LMAGENTA)
                 player.logout()

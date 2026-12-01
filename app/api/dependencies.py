@@ -583,7 +583,7 @@ def get_beatmap_leaderboard_service(
         clans=clans,
         maps=maps,
         ratings=ratings,
-        beatmap_fetcher=Beatmap.from_md5,
+        beatmap_fetcher=Beatmap.from_md5_cached,
         unsubmitted_cache=app.state.cache.unsubmitted,
         needs_update_cache=app.state.cache.needs_update,
         beatmapset_cache=app.state.cache.beatmapset,

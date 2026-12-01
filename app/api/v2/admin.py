@@ -138,6 +138,7 @@ def _can_manage_target(actor: User, target_privileges: int) -> bool:
 async def get_admin_top_plays(
     *,
     mode: GameModeParam = Query(0),
+    mods: int | None = Query(None, ge=0, le=2_147_483_647),
     period: Literal["1h", "1d", "1w", "1m", "3m"] = Query("1d"),
     limit: int = Query(10, ge=1, le=50),
     actor: Annotated[
@@ -155,6 +156,7 @@ async def get_admin_top_plays(
 
     rows = await scores.fetch_top_play_rows(
         mode=int(GameMode(mode)),
+        mods=mods,
         limit=limit,
         map_statuses=[
             RankedStatus.Ranked.value,
@@ -168,7 +170,13 @@ async def get_admin_top_plays(
     result = [ScoreDetail.model_validate(row) for row in rows]
     return responses.success(
         result,
-        meta={"mode": mode, "period": period, "limit": limit, "total": len(result)},
+        meta={
+            "mode": mode,
+            "mods": mods,
+            "period": period,
+            "limit": limit,
+            "total": len(result),
+        },
     )
 
 

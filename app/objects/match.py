@@ -193,6 +193,7 @@ class Match:
         self.win_condition = win_condition
 
         self.in_progress = False
+        self.auto_host = False
         self.starting: StartingTimers | None = None
         self.seed = seed  # used for mania random mod
 
@@ -288,6 +289,33 @@ class Match:
         for s in self.slots:
             if s.player is not None and s.player.id == self.host_id:
                 return s
+
+        return None
+
+    def rotate_host(self) -> Player | None:
+        """Transfer host to the next occupied slot when auto-host is enabled."""
+        if not self.auto_host:
+            return None
+
+        occupied = [slot for slot in self.slots if slot.player is not None]
+        if len(occupied) < 2:
+            return None
+
+        host_slot = self.get_host_slot()
+        host_slot_id = self.slots.index(host_slot) if host_slot is not None else None
+        start = host_slot_id if host_slot_id is not None else -1
+        for offset in range(1, len(self.slots) + 1):
+            slot = self.slots[(start + offset) % len(self.slots)]
+            target = slot.player
+            if target is None or target.id == self.host_id:
+                continue
+
+            self.host_id = target.id
+            self.host_reference = target
+            target.enqueue(app.packets.match_transfer_host())
+            self.enqueue_state()
+            self.chat.send_bot(f"Auto-host transferred to {target.name}.")
+            return target
 
         return None
 

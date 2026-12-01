@@ -381,6 +381,9 @@ class Player:
 
     def logout(self) -> None:
         """Log `self` out of the server."""
+        if self not in app.state.sessions.players:
+            return
+
         # leave multiplayer.
         if self.match:
             self.leave_match()

@@ -58,11 +58,13 @@ class ScoresService:
         self,
         *,
         mode: GameMode,
+        mods: int | None,
         limit: int,
         viewer: User | None,
     ) -> list[dict[str, object]]:
         return await self.scores.fetch_top_play_rows(
             mode=int(mode),
+            mods=mods,
             limit=limit,
             map_statuses=[
                 RankedStatus.Ranked.value,

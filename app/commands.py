@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import importlib.metadata
+import math
 import os
 import pprint
 import random
@@ -80,7 +81,8 @@ if TYPE_CHECKING:
 
 BEATMAPS_PATH = Path.cwd() / ".data/osu"
 RECALC_BATCH_SIZE = 50
-_recalc_lock = asyncio.Lock()
+_recalc_task: asyncio.Task[None] | None = None
+_recalc_scope: str | None = None
 
 
 @dataclass
@@ -1050,18 +1052,31 @@ async def stealth(ctx: Context) -> str | None:
 
 @command(Privileges.DEVELOPER)
 async def recalc(ctx: Context) -> str | None:
-    """Recalculate pp: !recalc [beatmap id|all] (defaults to /np)."""
+    """Recalculate pp: !recalc [beatmap id|all|status] (defaults to /np)."""
+    global _recalc_scope, _recalc_task
+
     log(
         f"In-game recalc requested by {ctx.player.name} (id: {ctx.player.id}); "
         f"args: {list(ctx.args) or ['current /np map']}.",
         Ansi.LCYAN,
     )
-    started_at = time.monotonic()
+
+    if len(ctx.args) == 1 and ctx.args[0].lower() == "status":
+        if _recalc_task is None or _recalc_task.done():
+            return "No recalculation is running."
+        return f"Recalculation is running for {_recalc_scope}."
+
+    if _recalc_task is not None and not _recalc_task.done():
+        return f"A recalculation is already running for {_recalc_scope}."
+
+    _recalc_task = None
+    _recalc_scope = None
 
     recalc_all = len(ctx.args) == 1 and ctx.args[0].lower() == "all"
     if len(ctx.args) > 1 or (
         ctx.args
         and not recalc_all
+        and ctx.args[0].lower() != "status"
         and (
             not ctx.args[0].isdecimal()
             or len(ctx.args[0]) > 10
@@ -1073,37 +1088,56 @@ async def recalc(ctx: Context) -> str | None:
             f"Rejected recalc request from {ctx.player.name}: invalid syntax.",
             Ansi.LYELLOW,
         )
-        return "Invalid syntax: !recalc [beatmap id|all]"
+        return "Invalid syntax: !recalc [beatmap id|all|status]"
 
+    map_id: int | None = None
     if ctx.args and not recalc_all:
-        bmap = await Beatmap.from_bid(int(ctx.args[0]))
-        if bmap is None:
-            log(
-                f"Recalc map not found: {ctx.args[0]} "
-                f"(requested by {ctx.player.name}, id: {ctx.player.id}).",
-                Ansi.LYELLOW,
-            )
-            return "Beatmap not found."
+        map_id = int(ctx.args[0])
     elif not recalc_all:
-        if ctx.player.last_np is None or ctx.player.last_np["bmap"] is None:
+        if ctx.player.last_np is None:
             log(
                 f"Recalc request from {ctx.player.name} "
                 f"(id: {ctx.player.id}) has no /np map.",
                 Ansi.LYELLOW,
             )
             return "Please /np a map first, or provide a beatmap ID."
-        bmap = ctx.player.last_np["bmap"]
+        last_np = ctx.player.last_np
+        map_id = last_np["bmap"].id if last_np["bmap"] is not None else last_np["bid"]
 
-    repos = get_legacy_repositories()
-    affected_user_modes: dict[int, set[GameMode]] = {}
-    recalculated_scores = 0
-    skipped_maps = 0
+    scope = "all maps" if recalc_all else f"beatmap #{map_id}"
+    _recalc_scope = scope
+    _recalc_task = asyncio.create_task(
+        _run_recalc(
+            player=ctx.player,
+            recalc_all=recalc_all,
+            map_id=map_id,
+            scope=scope,
+            started_at=time.monotonic(),
+        ),
+        name="in-game-recalc",
+    )
+    app.state.sessions.housekeeping_tasks.add(_recalc_task)
+    return f"Recalculation started for {scope}. Use !recalc status to check it."
 
-    if recalc_all:
-        if _recalc_lock.locked():
-            return "A recalculation is already running."
 
-        async with _recalc_lock:
+async def _run_recalc(
+    *,
+    player: Player,
+    recalc_all: bool,
+    map_id: int | None,
+    scope: str,
+    started_at: float,
+) -> None:
+    """Run a requested recalculation without holding up the chat response."""
+    global _recalc_scope, _recalc_task
+
+    try:
+        repos = get_legacy_repositories()
+        affected_user_modes: dict[int, set[GameMode]] = {}
+        recalculated_scores = 0
+        skipped_maps = 0
+
+        if recalc_all:
             after_map_id = 0
             while True:
                 map_batch = await repos.scores.fetch_maps_with_best_scores(
@@ -1113,9 +1147,9 @@ async def recalc(ctx: Context) -> str | None:
                 if not map_batch:
                     break
 
-                for map_id, map_md5 in map_batch:
+                for current_map_id, map_md5 in map_batch:
                     count, available = await _recalculate_map_scores(
-                        map_id=map_id,
+                        map_id=current_map_id,
                         map_md5=map_md5,
                         repos=repos,
                         affected_user_modes=affected_user_modes,
@@ -1124,37 +1158,60 @@ async def recalc(ctx: Context) -> str | None:
                     skipped_maps += int(not available)
 
                 after_map_id = map_batch[-1][0]
-    else:
-        if _recalc_lock.locked():
-            return "A recalculation is already running."
+                await asyncio.sleep(0)
+        else:
+            assert map_id is not None
+            bmap = await Beatmap.from_bid(map_id)
+            if bmap is None:
+                log(f"Recalc map not found: {map_id}.", Ansi.LYELLOW)
+                player.send_bot(f"Recalculation failed: beatmap {map_id} was not found.")
+                return
 
-        async with _recalc_lock:
             recalculated_scores, available = await _recalculate_map_scores(
                 map_id=bmap.id,
                 map_md5=bmap.md5,
                 repos=repos,
                 affected_user_modes=affected_user_modes,
             )
-        if not available:
-            return "Beatmap file could not be found; recalculation was not performed."
-        if recalculated_scores == 0:
-            return f"No best scores found for beatmap {bmap.id}."
+            if not available:
+                player.send_bot(
+                    "Recalculation failed: the beatmap file could not be found.",
+                )
+                return
 
-    await _refresh_recalculated_user_stats(affected_user_modes, repos)
+        await _refresh_recalculated_user_stats(affected_user_modes, repos)
 
-    scope = "all maps" if recalc_all else f"beatmap #{bmap.id}"
-    log(
-        f"Completed in-game recalc for {scope}: {recalculated_scores} scores, "
-        f"{skipped_maps} maps skipped, "
-        f"{time.monotonic() - started_at:.2f}s.",
-        Ansi.LGREEN,
-    )
-    if recalc_all:
-        return (
-            f"Recalculated {recalculated_scores} best scores across all maps "
-            f"({skipped_maps} maps skipped)."
+        log(
+            f"Completed in-game recalc for {scope}: {recalculated_scores} scores, "
+            f"{skipped_maps} maps skipped, "
+            f"{time.monotonic() - started_at:.2f}s.",
+            Ansi.LGREEN,
         )
-    return f"Recalculated {recalculated_scores} best scores on beatmap {bmap.id}."
+        if recalc_all:
+            message = (
+                f"Recalculated {recalculated_scores} best scores across all maps "
+                f"({skipped_maps} maps skipped)."
+            )
+        elif recalculated_scores == 0:
+            message = f"No best scores found for beatmap {map_id}."
+        else:
+            message = f"Recalculated {recalculated_scores} best scores on beatmap {map_id}."
+        player.send_bot(message)
+    except asyncio.CancelledError:
+        raise
+    except Exception:
+        log(
+            f"Failed in-game recalc for {scope}:\n{traceback.format_exc()}",
+            Ansi.LRED,
+        )
+        player.send_bot("Recalculation failed; the error was recorded in the server log.")
+    finally:
+        current_task = asyncio.current_task()
+        if _recalc_task is current_task:
+            _recalc_task = None
+            _recalc_scope = None
+        if current_task is not None:
+            app.state.sessions.housekeeping_tasks.discard(current_task)
 
 
 async def _refresh_recalculated_user_stats(
@@ -1250,9 +1307,13 @@ async def _recalculate_map_scores(
             scores=score_args,
         )
         for score, result in zip(scores, results, strict=True):
+            recalculated_pp = result.performance.pp
+            if not math.isfinite(recalculated_pp):
+                recalculated_pp = 0.0
+
             await repos.scores.partial_update(
                 score.id,
-                pp=min(result.performance.pp, 9999.999),
+                pp=min(max(recalculated_pp, 0.0), 9999.999),
             )
             affected_user_modes.setdefault(score.userid, set()).add(
                 GameMode(score.mode),
@@ -2326,6 +2387,29 @@ async def mp_host(ctx: Context, match: Match) -> str | None:
     target.enqueue(app.packets.match_transfer_host())
     match.enqueue_state(lobby=True)
     return "Match host updated."
+
+
+@mp_commands.add(Privileges.UNRESTRICTED, aliases=["auto-host", "ah"])
+@ensure_match
+async def mp_autohost(ctx: Context, match: Match) -> str | None:
+    """Toggle automatic host rotation after each multiplayer game."""
+    if not _is_match_creator_or_host(ctx.player, match):
+        return "Only the room creator or host can change auto-host."
+
+    if len(ctx.args) > 1:
+        return "Invalid syntax: !mp autohost [on|off]"
+
+    if ctx.args:
+        value = ctx.args[0].lower()
+        if value not in ("on", "off"):
+            return "Invalid syntax: !mp autohost [on|off]"
+        match.auto_host = value == "on"
+    else:
+        match.auto_host = not match.auto_host
+
+    state = "enabled" if match.auto_host else "disabled"
+    match.chat.send_bot(f"Auto-host rotation {state}.")
+    return f"Auto-host rotation {state}."
 
 
 @mp_commands.add(Privileges.UNRESTRICTED)

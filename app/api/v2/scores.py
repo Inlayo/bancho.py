@@ -77,6 +77,7 @@ async def get_all_scores(
 async def get_top_plays(
     *,
     mode: GameModeParam = Query(0),
+    mods: int | None = Query(None, ge=0, le=2_147_483_647),
     limit: int = Query(10, ge=1, le=50),
     actor: Annotated[
         User | None,
@@ -89,6 +90,7 @@ async def get_top_plays(
 ) -> Success[list[ScoreDetail]] | Failure:
     rows = await scores_service.fetch_top_plays(
         mode=GameMode(mode),
+        mods=mods,
         limit=limit,
         viewer=actor,
     )
@@ -97,7 +99,12 @@ async def get_top_plays(
 
     return responses.success(
         response,
-        meta={"mode": mode, "limit": limit, "total": len(response)},
+        meta={
+            "mode": mode,
+            "mods": mods,
+            "limit": limit,
+            "total": len(response),
+        },
     )
 
 

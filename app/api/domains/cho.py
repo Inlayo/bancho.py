@@ -275,6 +275,11 @@ async def bancho_handler(
             ),
         )
 
+    # Count an incoming request as activity before dispatching packets. Some
+    # handlers can wait on database or map work, but the player is still
+    # actively communicating while that request is being handled.
+    player.last_recv_time = time.time()
+
     if player.restricted:
         # restricted users may only use certain packet handlers.
         packet_map = app.state.packets["restricted"]
@@ -289,8 +294,6 @@ async def bancho_handler(
     with memoryview(await request.body()) as body_view:
         for packet in BanchoPacketReader(body_view, packet_map):
             await packet.handle(player)
-
-    player.last_recv_time = time.time()
 
     response_data = player.dequeue()
     return Response(content=response_data)
@@ -1767,7 +1770,8 @@ class MatchComplete(BasePacket):
             lobby=False,
             immune=not_playing,
         )
-        player.match.enqueue_state()
+        if player.match.rotate_host() is None:
+            player.match.enqueue_state()
 
         if player.match.is_scrimming:
             # determine winner, update match points & inform players.

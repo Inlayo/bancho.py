@@ -214,8 +214,8 @@ class BeatmapLeaderboardService:
         # update or isn't submitted using its filename.
         has_set_id = request.map_set_id > 0
         if has_set_id and request.map_set_id not in self.beatmapset_cache:
-            # set not cached, it doesn't exist
-            cache_map_md5(self.unsubmitted_cache, request.map_md5)
+            # A cached-data-only lookup may be waiting for background indexing.
+            # Don't permanently classify the map as unsubmitted while that runs.
             return BeatmapLeaderboardResult(
                 code=BeatmapLeaderboardResultCode.NOT_SUBMITTED,
             )
@@ -241,10 +241,8 @@ class BeatmapLeaderboardService:
                 code=BeatmapLeaderboardResultCode.NEEDS_UPDATE,
             )
 
-        # map is unsubmitted.
-        # add this map to the unsubmitted cache, so
-        # that we don't have to make this request again.
-        cache_map_md5(self.unsubmitted_cache, request.map_md5)
+        # Leave unknown maps uncached here. The request path may be using a
+        # cached-data-only lookup while background indexing is still running.
         return BeatmapLeaderboardResult(code=BeatmapLeaderboardResultCode.NOT_SUBMITTED)
 
     async def _fetch_clan_tag(self, clan_id: int) -> str | None:

@@ -1139,6 +1139,7 @@ class ScoresRepository:
         self,
         *,
         mode: int,
+        mods: int | None,
         limit: int,
         map_statuses: Sequence[int],
         minimum_pp: float,
@@ -1196,6 +1197,12 @@ class ScoresRepository:
             )
         if since is not None:
             select_stmt = select_stmt.where(ScoresTable.play_time >= since)
+        if mods == 0:
+            select_stmt = select_stmt.where(ScoresTable.mods == 0)
+        elif mods is not None:
+            select_stmt = select_stmt.where(
+                ScoresTable.mods.bitwise_and(mods) == mods,
+            )
 
         rows = await self._database.fetch_all(select_stmt)
         results: list[dict[str, object]] = []
