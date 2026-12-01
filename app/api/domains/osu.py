@@ -88,6 +88,7 @@ router = APIRouter(
 
 _queued_beatmap_set_indexing: set[int] = set()
 _queued_beatmap_md5_indexing: set[str] = set()
+_beatmap_index_tasks: set[asyncio.Task[None]] = set()
 _beatmap_index_semaphore = asyncio.Semaphore(2)
 
 
@@ -123,6 +124,28 @@ def _queue_beatmap_md5_indexing(
 
     _queued_beatmap_md5_indexing.add(map_md5)
     background_tasks.add_task(_index_beatmap_md5, map_md5)
+
+
+def _schedule_beatmap_set_indexing(set_id: int) -> None:
+    """Index a map set without keeping its triggering HTTP request open."""
+    if set_id in _queued_beatmap_set_indexing:
+        return
+
+    _queued_beatmap_set_indexing.add(set_id)
+    task = asyncio.create_task(_index_beatmap_set(set_id))
+    _beatmap_index_tasks.add(task)
+    task.add_done_callback(_beatmap_index_tasks.discard)
+
+
+def _schedule_beatmap_md5_indexing(map_md5: str) -> None:
+    """Index a map without keeping its triggering HTTP request open."""
+    if map_md5 in _queued_beatmap_md5_indexing:
+        return
+
+    _queued_beatmap_md5_indexing.add(map_md5)
+    task = asyncio.create_task(_index_beatmap_md5(map_md5))
+    _beatmap_index_tasks.add(task)
+    task.add_done_callback(_beatmap_index_tasks.discard)
 
 
 async def _index_beatmap_md5(map_md5: str) -> None:
@@ -955,7 +978,6 @@ def format_scores_response(leaderboard: BeatmapLeaderboardResult) -> bytes:
 @router.get("/web/osu-osz2-getscores.php")
 async def getScores(
     *,
-    background_tasks: BackgroundTasks,
     username: str = Query(..., alias="us"),
     password_md5: str = Query(..., alias="ha"),
     requesting_from_editor_song_select: bool = Query(..., alias="s"),
@@ -990,9 +1012,9 @@ async def getScores(
     bmap = await Beatmap.from_md5_cached(map_md5, set_id=map_set_id)
     set_id = bmap.set_id if bmap is not None else map_set_id
     if set_id > 0:
-        _queue_beatmap_set_indexing(background_tasks, set_id)
+        _schedule_beatmap_set_indexing(set_id)
     else:
-        _queue_beatmap_md5_indexing(background_tasks, map_md5)
+        _schedule_beatmap_md5_indexing(map_md5)
 
     leaderboard = await beatmap_leaderboard_service.fetch_leaderboard(
         player=player,

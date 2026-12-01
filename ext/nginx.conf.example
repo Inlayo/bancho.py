@@ -206,6 +206,11 @@ server {
         return 301 /b/$1;
     }
 
+    # Legacy score-page URLs
+    location ~ ^/s/([0-9]+)/?$ {
+        return 301 /score/$1;
+    }
+
     # Beatmap discussion redirects
     location ~ ^/beatmapsets/([0-9]+)/discussion/?$ {
         return 301 https://osu.ppy.sh/beatmapsets/$1;

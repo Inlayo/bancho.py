@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Awaitable
 from collections.abc import Callable
 from collections.abc import Mapping
@@ -125,22 +126,25 @@ class BeatmapLeaderboardService:
                 ranked_status=bmap.status,
             )
 
+        rating_average_task = self._fetch_map_rating_average(bmap.md5)
         if not request.requesting_from_editor_song_select:
-            leaderboard_scores = await self.score_leaderboards.fetch_leaderboard_scores(
-                leaderboard_type=request.leaderboard_type,
-                map_md5=bmap.md5,
-                mode=mode,
-                mods=mods,
-                player=player,
-                scoring_metric=scoring_metric,
+            leaderboard_scores, map_avg_rating = await asyncio.gather(
+                self.score_leaderboards.fetch_leaderboard_scores(
+                    leaderboard_type=request.leaderboard_type,
+                    map_md5=bmap.md5,
+                    mode=mode,
+                    mods=mods,
+                    player=player,
+                    scoring_metric=scoring_metric,
+                ),
+                rating_average_task,
             )
             score_rows = leaderboard_scores.score_rows
             personal_best_score_row = leaderboard_scores.personal_best_score_row
         else:
             score_rows = []
             personal_best_score_row = None
-
-        map_avg_rating = await self._fetch_map_rating_average(bmap.md5)
+            map_avg_rating = await rating_average_task
         personal_best_display_name = None
         if personal_best_score_row is not None:
             user_clan_tag = (
@@ -253,10 +257,5 @@ class BeatmapLeaderboardService:
         return await self.maps.fetch_one(filename=filename) is not None
 
     async def _fetch_map_rating_average(self, map_md5: str) -> float:
-        map_ratings = await self.ratings.fetch_many(
-            map_md5=map_md5,
-            page=None,
-            page_size=None,
-        )
-        ratings = [row.rating for row in map_ratings]
-        return sum(ratings) / len(ratings) if ratings else 0.0
+        stats = await self.ratings.fetch_map_rating_stats(map_md5)
+        return stats.average or 0.0

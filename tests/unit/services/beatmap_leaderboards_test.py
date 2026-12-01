@@ -8,7 +8,7 @@ from app.constants.beatmap_statuses import RankedStatus
 from app.constants.gamemodes import GameMode
 from app.constants.mods import Mods
 from app.repositories.clans import Clan
-from app.repositories.ratings import Rating
+from app.repositories.ratings import MapRatingStats
 from app.repositories.scores import BeatmapLeaderboardScoreRow
 
 
@@ -83,17 +83,8 @@ class _FakeMaps:
 
 
 class _FakeRatings:
-    async def fetch_many(
-        self,
-        *,
-        map_md5: str,
-        page: int | None,
-        page_size: int | None,
-    ) -> list[Rating]:
-        return [
-            Rating(userid=1, map_md5=map_md5, rating=8),
-            Rating(userid=2, map_md5=map_md5, rating=10),
-        ]
+    async def fetch_map_rating_stats(self, map_md5: str) -> MapRatingStats:
+        return MapRatingStats(average=9.0, count=2)
 
 
 async def _record_strange_occurrence(obj: object) -> None:
