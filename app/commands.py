@@ -1132,9 +1132,11 @@ async def _run_recalc(
     global _recalc_scope, _recalc_task
 
     try:
+        log(f"Started in-game recalc for {scope}.", Ansi.LCYAN)
         repos = get_legacy_repositories()
         affected_user_modes: dict[int, set[GameMode]] = {}
         recalculated_scores = 0
+        changed_scores = 0
         skipped_maps = 0
 
         if recalc_all:
@@ -1148,13 +1150,14 @@ async def _run_recalc(
                     break
 
                 for current_map_id, map_md5 in map_batch:
-                    count, available = await _recalculate_map_scores(
+                    count, changed, available = await _recalculate_map_scores(
                         map_id=current_map_id,
                         map_md5=map_md5,
                         repos=repos,
                         affected_user_modes=affected_user_modes,
                     )
                     recalculated_scores += count
+                    changed_scores += changed
                     skipped_maps += int(not available)
 
                 after_map_id = map_batch[-1][0]
@@ -1169,11 +1172,13 @@ async def _run_recalc(
                 )
                 return
 
-            recalculated_scores, available = await _recalculate_map_scores(
-                map_id=bmap.id,
-                map_md5=bmap.md5,
-                repos=repos,
-                affected_user_modes=affected_user_modes,
+            recalculated_scores, changed_scores, available = (
+                await _recalculate_map_scores(
+                    map_id=bmap.id,
+                    map_md5=bmap.md5,
+                    repos=repos,
+                    affected_user_modes=affected_user_modes,
+                )
             )
             if not available:
                 player.send_bot(
@@ -1184,21 +1189,23 @@ async def _run_recalc(
         await _refresh_recalculated_user_stats(affected_user_modes, repos)
 
         log(
-            f"Completed in-game recalc for {scope}: {recalculated_scores} scores, "
+            f"Completed in-game recalc for {scope}: checked {recalculated_scores} "
+            f"scores, changed PP for {changed_scores}, "
             f"{skipped_maps} maps skipped, "
             f"{time.monotonic() - started_at:.2f}s.",
             Ansi.LGREEN,
         )
         if recalc_all:
             message = (
-                f"Recalculated {recalculated_scores} best scores across all maps "
-                f"({skipped_maps} maps skipped)."
+                f"Checked {recalculated_scores} best scores across all maps; "
+                f"PP changed for {changed_scores} ({skipped_maps} maps skipped)."
             )
         elif recalculated_scores == 0:
             message = f"No best scores found for beatmap {map_id}."
         else:
             message = (
-                f"Recalculated {recalculated_scores} best scores on beatmap {map_id}."
+                f"Checked {recalculated_scores} best scores on beatmap {map_id}; "
+                f"PP changed for {changed_scores}."
             )
         player.send_bot(message)
     except asyncio.CancelledError:
@@ -1264,24 +1271,31 @@ async def _recalculate_map_scores(
     map_md5: str,
     repos: Any,
     affected_user_modes: dict[int, set[GameMode]],
-) -> tuple[int, bool]:
+) -> tuple[int, int, bool]:
     score_count = await repos.scores.fetch_count(
         map_md5=map_md5,
         status=SubmissionStatus.BEST,
         include_hidden_players=True,
     )
     if score_count == 0:
-        return 0, True
+        log(f"Recalc beatmap #{map_id}: no best scores to check.", Ansi.LCYAN)
+        return 0, 0, True
+
+    log(
+        f"Recalc beatmap #{map_id}: checking {score_count} best scores.",
+        Ansi.LCYAN,
+    )
 
     if not await ensure_osu_file_is_available(map_id, expected_md5=map_md5):
         log(
             f"Beatmap file unavailable for recalc of beatmap #{map_id}.",
             Ansi.LYELLOW,
         )
-        return 0, False
+        return 0, 0, False
 
     last_score_id = 0
     recalculated = 0
+    changed_scores = 0
     while True:
         scores = await repos.scores.fetch_many(
             map_md5=map_md5,
@@ -1316,11 +1330,18 @@ async def _recalculate_map_scores(
             recalculated_pp = result.performance.pp
             if not math.isfinite(recalculated_pp):
                 recalculated_pp = 0.0
+            recalculated_pp = round(min(max(recalculated_pp, 0.0), 9999.999), 3)
 
-            await repos.scores.partial_update(
-                score.id,
-                pp=min(max(recalculated_pp, 0.0), 9999.999),
-            )
+            previous_pp = round(float(score.pp), 3)
+            if previous_pp != recalculated_pp:
+                await repos.scores.partial_update(score.id, pp=recalculated_pp)
+                changed_scores += 1
+                log(
+                    f"Recalc changed score #{score.id} on beatmap #{map_id}: "
+                    f"player #{score.userid}, mode={score.mode}, mods={score.mods}, "
+                    f"PP {previous_pp:.3f} -> {recalculated_pp:.3f}.",
+                    Ansi.LGREEN,
+                )
             affected_user_modes.setdefault(score.userid, set()).add(
                 GameMode(score.mode),
             )
@@ -1329,8 +1350,13 @@ async def _recalculate_map_scores(
         recalculated += len(scores)
         last_score_id = scores[-1].id
         assert last_score_id is not None
+        log(
+            f"Recalc progress for beatmap #{map_id}: checked {recalculated}/"
+            f"{score_count} scores; PP changed for {changed_scores}.",
+            Ansi.LCYAN,
+        )
 
-    return recalculated, True
+    return recalculated, changed_scores, True
 
 
 @command(Privileges.DEVELOPER, hidden=True)
@@ -2414,7 +2440,6 @@ async def mp_autohost(ctx: Context, match: Match) -> str | None:
         match.auto_host = not match.auto_host
 
     state = "enabled" if match.auto_host else "disabled"
-    match.chat.send_bot(f"Auto-host rotation {state}.")
     return f"Auto-host rotation {state}."
 
 

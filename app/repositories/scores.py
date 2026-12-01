@@ -1245,6 +1245,105 @@ class ScoresRepository:
             )
         return results
 
+    async def fetch_recent_play_rows(
+        self,
+        *,
+        limit: int,
+        since: datetime,
+        mode: int | None = None,
+        include_hidden_players: bool = False,
+        always_visible_player_id: int | None = None,
+    ) -> list[dict[str, object]]:
+        """Fetch recent score submissions with their beatmap and player."""
+        select_stmt = (
+            select(
+                *READ_PARAMS,
+                MapsTable.id.label("beatmap_id"),
+                MapsTable.set_id.label("beatmap_set_id"),
+                MapsTable.md5.label("beatmap_md5"),
+                MapsTable.status.label("beatmap_status"),
+                MapsTable.artist.label("beatmap_artist"),
+                MapsTable.title.label("beatmap_title"),
+                MapsTable.version.label("beatmap_version"),
+                MapsTable.creator.label("beatmap_creator"),
+                MapsTable.last_update.label("beatmap_last_update"),
+                MapsTable.total_length.label("beatmap_total_length"),
+                MapsTable.max_combo.label("beatmap_max_combo"),
+                MapsTable.plays.label("beatmap_plays"),
+                MapsTable.passes.label("beatmap_passes"),
+                MapsTable.mode.label("beatmap_mode"),
+                MapsTable.bpm.label("beatmap_bpm"),
+                MapsTable.cs.label("beatmap_cs"),
+                MapsTable.ar.label("beatmap_ar"),
+                MapsTable.od.label("beatmap_od"),
+                MapsTable.hp.label("beatmap_hp"),
+                MapsTable.diff.label("beatmap_diff"),
+                UsersTable.id.label("player_id"),
+                UsersTable.name.label("player_name"),
+                UsersTable.country.label("player_country"),
+                UsersTable.clan_id.label("player_clan_id"),
+                ClansTable.name.label("player_clan_name"),
+                ClansTable.tag.label("player_clan_tag"),
+            )
+            .select_from(ScoresTable)
+            .join(MapsTable, MapsTable.md5 == ScoresTable.map_md5)
+            .join(UsersTable, UsersTable.id == ScoresTable.userid)
+            .outerjoin(ClansTable, ClansTable.id == UsersTable.clan_id)
+            .where(
+                ScoresTable.play_time >= since,
+                MapsTable.server == MapServer.OSU,
+            )
+            .order_by(ScoresTable.play_time.desc(), ScoresTable.id.desc())
+            .limit(limit)
+        )
+        if mode is not None:
+            select_stmt = select_stmt.where(ScoresTable.mode == mode)
+        if not include_hidden_players:
+            select_stmt = select_stmt.where(
+                self._player_visibility_clause(always_visible_player_id),
+            )
+
+        rows = await self._database.fetch_all(select_stmt)
+        results: list[dict[str, object]] = []
+        for row in rows:
+            clan_id = row["player_clan_id"]
+            results.append(
+                {
+                    **asdict(self._deserialize_score(row)),
+                    "beatmap": {
+                        "id": row["beatmap_id"],
+                        "set_id": row["beatmap_set_id"],
+                        "md5": row["beatmap_md5"],
+                        "status": row["beatmap_status"],
+                        "artist": row["beatmap_artist"],
+                        "title": row["beatmap_title"],
+                        "version": row["beatmap_version"],
+                        "creator": row["beatmap_creator"],
+                        "last_update": row["beatmap_last_update"],
+                        "total_length": row["beatmap_total_length"],
+                        "max_combo": row["beatmap_max_combo"],
+                        "plays": row["beatmap_plays"],
+                        "passes": row["beatmap_passes"],
+                        "mode": row["beatmap_mode"],
+                        "bpm": row["beatmap_bpm"],
+                        "cs": row["beatmap_cs"],
+                        "ar": row["beatmap_ar"],
+                        "od": row["beatmap_od"],
+                        "hp": row["beatmap_hp"],
+                        "diff": row["beatmap_diff"],
+                    },
+                    "player": {
+                        "id": row["player_id"],
+                        "name": row["player_name"],
+                        "country": row["player_country"],
+                        "clan_id": clan_id or None,
+                        "clan_name": row["player_clan_name"],
+                        "clan_tag": row["player_clan_tag"],
+                    },
+                },
+            )
+        return results
+
     async def partial_update(
         self,
         id: int,

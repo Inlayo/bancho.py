@@ -180,6 +180,43 @@ async def get_admin_top_plays(
     )
 
 
+@router.get("/admin/recent-plays")
+async def get_admin_recent_plays(
+    *,
+    mode: GameModeParam | None = Query(None),
+    period: Literal["1h", "1d", "1w", "1m", "3m"] = Query("1d"),
+    limit: int = Query(20, ge=1, le=50),
+    actor: Annotated[
+        User | None,
+        Depends(actors.get_optional_actor),
+    ],
+    scores: Annotated[
+        ScoresRepository,
+        Depends(api_dependencies.get_scores_repository),
+    ],
+) -> Success[list[ScoreDetail]] | Failure:
+    denied = _require_admin(actor)
+    if denied is not None:
+        return denied
+
+    rows = await scores.fetch_recent_play_rows(
+        mode=int(GameMode(mode)) if mode is not None else None,
+        limit=limit,
+        since=datetime.now() - TOP_PLAY_PERIODS[period],
+        include_hidden_players=False,
+    )
+    result = [ScoreDetail.model_validate(row) for row in rows]
+    return responses.success(
+        result,
+        meta={
+            "mode": mode,
+            "period": period,
+            "limit": limit,
+            "total": len(result),
+        },
+    )
+
+
 @router.get("/admin/users")
 async def search_admin_users(
     *,

@@ -6,6 +6,7 @@ from datetime import date
 from ipaddress import IPv4Address
 from typing import cast
 
+import httpx
 import pytest
 
 from app.api.domains import cho
@@ -122,6 +123,40 @@ def test_parse_osu_version_string(
 
 def test_parse_osu_version_string_rejects_invalid_versions() -> None:
     assert cho.parse_osu_version_string("definitely-not-osu") is None
+
+
+@pytest.mark.asyncio
+async def test_allowed_client_versions_fail_open_on_upstream_timeout(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[tuple[str, dict[str, object]]] = []
+    log_messages: list[str] = []
+
+    class _TimeoutHttpClient:
+        async def get(self, url: str, **kwargs: object) -> httpx.Response:
+            calls.append((url, kwargs))
+            raise httpx.ConnectTimeout("upstream connection timed out")
+
+    monkeypatch.setattr(cho.services, "http_client", _TimeoutHttpClient())
+    monkeypatch.setattr(
+        cho,
+        "log",
+        lambda message, *args, **kwargs: log_messages.append(message),
+    )
+
+    versions = await cho.get_allowed_client_versions(OsuStream.STABLE)
+
+    assert versions is None
+    assert calls == [
+        (
+            cho.OSU_API_V2_CHANGELOG_URL,
+            {"params": {"stream": "stable40"}, "timeout": 2.0},
+        ),
+    ]
+    assert log_messages == [
+        "Could not check osu! client versions for stable40: "
+        "upstream connection timed out",
+    ]
 
 
 def test_parse_adapters_string() -> None:

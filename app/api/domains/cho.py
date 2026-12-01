@@ -17,6 +17,7 @@ from typing import Literal
 from typing import TypedDict
 from zoneinfo import ZoneInfo
 
+import httpx
 from fastapi import APIRouter
 from fastapi import Response
 from fastapi.param_functions import Depends
@@ -606,10 +607,18 @@ async def get_allowed_client_versions(osu_stream: OsuStream) -> set[date] | None
     if osu_stream in (OsuStream.STABLE, OsuStream.BETA):
         osu_stream_str += "40"  # i wonder why this exists
 
-    response = await services.http_client.get(
-        OSU_API_V2_CHANGELOG_URL,
-        params={"stream": osu_stream_str},
-    )
+    try:
+        response = await services.http_client.get(
+            OSU_API_V2_CHANGELOG_URL,
+            params={"stream": osu_stream_str},
+            timeout=2.0,
+        )
+    except httpx.RequestError as exc:
+        log(
+            f"Could not check osu! client versions for {osu_stream_str}: {exc}",
+            Ansi.LYELLOW,
+        )
+        return None
     if not response.is_success:
         return None
 

@@ -177,6 +177,7 @@ async def test_recalc_updates_score_stats_and_leaderboards(
         id=42,
         userid=7,
         mode=0,
+        pp=42.0,
         mods=0,
         max_combo=100,
         ngeki=0,
