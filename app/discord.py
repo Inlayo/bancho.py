@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import copy
 import re
 from datetime import UTC
 from datetime import datetime
@@ -26,15 +27,13 @@ _AUDIT_EMBED_FIELD_LIMIT = 25
 
 
 def _redact_audit_value(name: str, value: Any) -> str:
-    value = str(value)
-    value = value.replace("\r\n", "\n").replace("\r", "\n")
-    if not value.strip():
+    text = str(value).replace("\r\n", "\n").replace("\r", "\n")
+    if not text.strip():
         return ""
     if name.casefold() == "email_body":
-        return value
-    value = _SECRET_QUERY_PARAM.sub(r"\1[REDACTED]", value)
-    value = _EMAIL_QUERY_PARAM.sub(r"\1[REDACTED]", value)
-    return value
+        return text
+    text = _SECRET_QUERY_PARAM.sub(r"\1[REDACTED]", text)
+    return _EMAIL_QUERY_PARAM.sub(r"\1[REDACTED]", text)
 
 
 def _split_audit_value(value: str) -> list[str]:
@@ -55,7 +54,7 @@ def _split_audit_value(value: str) -> list[str]:
 
 
 def format_audit_event(action: str, **fields: Any) -> Embed:
-    """Create a readable audit-log embed with safely redacted details."""
+    """Create a consistently formatted audit-log embed."""
     normalized_action = action.casefold()
     if any(
         event in normalized_action
@@ -107,7 +106,8 @@ def format_audit_event(action: str, **fields: Any) -> Embed:
                         value_part[: value_limit - len(marker)].rstrip() + marker
                     )
 
-            embed.add_field(part_name, value_part, inline=False)
+            inline = name.casefold() in {"actor", "target"} and len(value_parts) == 1
+            embed.add_field(part_name, value_part, inline=inline)
             used_chars += len(part_name) + len(value_part)
 
     return embed
@@ -286,23 +286,40 @@ class Webhook:
 def send_audit_log(
     embed: Embed,
     *,
-    category: Literal[
-        "admin",
-        "beatmap",
-        "beatmap_public",
-        "moderation",
-        "email",
-    ]
-    | None = None,
+    category: (
+        Literal[
+            "admin",
+            "beatmap",
+            "beatmap_public",
+            "moderation",
+            "email",
+        ]
+        | None
+    ) = None,
 ) -> None:
-    """Post public beatmap events publicly and all other audit events privately."""
+    """Route public beatmap posts separately and label each audit destination."""
+    is_public = category == "beatmap_public"
     webhook_url = (
         settings.DISCORD_PUBLIC_LOG_WEBHOOK
-        if category == "beatmap_public"
+        if is_public
         else settings.DISCORD_PRIVATE_LOG_WEBHOOK
     )
     if not webhook_url:
         return
+
+    category_labels = {
+        "admin": "Private · Administrator Audit",
+        "beatmap": "Private · Beatmap Moderation",
+        "moderation": "Private · Player Moderation",
+        "email": "Private · Email Delivery Audit",
+        "beatmap_public": "Public Beatmap Feed",
+    }
+    category_label = (
+        category_labels[category] if category is not None else "Private · Server Audit"
+    )
+    display_embed = copy.deepcopy(embed)
+    display_embed.set_author(name=f"bancho.py · {category_label}")
+    display_embed.set_footer(text=f"bancho.py · {category_label}")
 
     async def post_audit_log() -> None:
         try:
@@ -311,7 +328,7 @@ def send_audit_log(
                 username="bancho.py",
                 allowed_mentions={"parse": []},
             )
-            webhook.add_embed(embed)
+            webhook.add_embed(display_embed)
             await webhook.post()
         except Exception as exc:
             log(f"Failed to post Discord audit log: {exc}", Ansi.LRED)

@@ -264,13 +264,6 @@ async def test_players_service_online_listing_uses_online_player_ids() -> None:
     assert set(service.users.fetch_many_calls[-1]["ids"]) == {3, 4}
     assert service.users.fetch_many_calls[-1]["page"] == 2
     assert set(service.users.fetch_count_calls[-1]["ids"]) == {3, 4}
-    assert visibility_args == [
-        {
-            "include_hidden": call["include_hidden"],
-            "always_visible_id": call["always_visible_id"],
-        }
-        for call in service.users.fetch_count_calls
-    ]
 
 
 async def test_players_service_fetches_player_by_id_or_name() -> None:

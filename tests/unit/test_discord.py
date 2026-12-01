@@ -58,7 +58,9 @@ async def test_send_audit_log_posts_embed_without_mention_pings(
     ]
     assert embeds[0].color == 0xED4245
     assert embeds[0].footer is not None
-    assert embeds[0].footer.text == "bancho.py | Audit Log"
+    assert embeds[0].author is not None
+    assert embeds[0].author.name == "bancho.py · Private · Server Audit"
+    assert embeds[0].footer.text == "bancho.py · Private · Server Audit"
 
 
 async def test_send_audit_log_routes_to_public_or_private_webhook(
@@ -66,18 +68,24 @@ async def test_send_audit_log_routes_to_public_or_private_webhook(
 ) -> None:
     monkeypatch.setattr(discord.settings, "DISCORD_PRIVATE_LOG_WEBHOOK", "private-url")
     monkeypatch.setattr(discord.settings, "DISCORD_PUBLIC_LOG_WEBHOOK", "public-url")
-    posted: list[str] = []
+    posted: list[tuple[str, str, str]] = []
     posted_event = asyncio.Event()
 
     class _FakeWebhook:
         def __init__(self, url: str, **kwargs: object) -> None:
             self.url = url
+            self.embed: discord.Embed | None = None
 
         def add_embed(self, embed: discord.Embed) -> None:
-            pass
+            self.embed = embed
 
         async def post(self) -> None:
-            posted.append(self.url)
+            assert self.embed is not None
+            assert self.embed.author is not None
+            assert self.embed.footer is not None
+            posted.append(
+                (self.url, self.embed.author.name, self.embed.footer.text),
+            )
             if len(posted) == 6:
                 posted_event.set()
 
@@ -93,7 +101,38 @@ async def test_send_audit_log_routes_to_public_or_private_webhook(
     await asyncio.wait_for(posted_event.wait(), timeout=1)
 
     assert sorted(posted) == sorted(
-        ["private-url"] * 5 + ["public-url"],
+        [
+            (
+                "private-url",
+                "bancho.py · Private · Beatmap Moderation",
+                "bancho.py · Private · Beatmap Moderation",
+            ),
+            (
+                "private-url",
+                "bancho.py · Private · Player Moderation",
+                "bancho.py · Private · Player Moderation",
+            ),
+            (
+                "private-url",
+                "bancho.py · Private · Email Delivery Audit",
+                "bancho.py · Private · Email Delivery Audit",
+            ),
+            (
+                "private-url",
+                "bancho.py · Private · Administrator Audit",
+                "bancho.py · Private · Administrator Audit",
+            ),
+            (
+                "public-url",
+                "bancho.py · Public Beatmap Feed",
+                "bancho.py · Public Beatmap Feed",
+            ),
+            (
+                "private-url",
+                "bancho.py · Private · Server Audit",
+                "bancho.py · Private · Server Audit",
+            ),
+        ],
     )
 
 
@@ -136,6 +175,21 @@ def test_format_audit_event_preserves_email_body_including_tokens() -> None:
             "Open https://example.com/verify?token=secret-token"
             "&email=player%40example.com",
         ),
+    ]
+
+
+def test_format_audit_event_places_actor_and_target_side_by_side() -> None:
+    embed = discord.format_audit_event(
+        "Player restricted",
+        actor="Moderator (id: 3)",
+        target="Player (id: 42)",
+        reason="Modified client",
+    )
+
+    assert [(field.name, field.inline) for field in embed.fields] == [
+        ("Actor", True),
+        ("Target", True),
+        ("Reason", False),
     ]
 
 

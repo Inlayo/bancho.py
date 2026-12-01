@@ -141,6 +141,7 @@ async def _index_beatmap_md5(map_md5: str) -> None:
 
 """ /web/ handlers """
 
+
 # Optional client telemetry endpoints. The game expects these paths to exist,
 # but this server does not consume their payloads.
 @router.post("/web/osu-error.php")

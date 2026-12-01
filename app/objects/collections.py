@@ -304,10 +304,7 @@ async def initialize_ram_caches() -> None:
         if not rows:
             break
 
-        api_keys.update(
-            (row["api_key"], row["id"])
-            for row in rows
-        )
+        api_keys.update((row["api_key"], row["id"]) for row in rows)
         after_id = rows[-1]["id"]
 
     app.state.sessions.api_keys = api_keys

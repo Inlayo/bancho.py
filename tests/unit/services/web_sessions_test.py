@@ -47,6 +47,11 @@ class _FakeWebSessionsRepository:
         self.sessions.pop(token, None)
 
 
+class _FakeEmailAuthService:
+    async def is_email_pending(self, user_id: int) -> bool:
+        return False
+
+
 def _service(
     *,
     user: SimpleNamespace | None,
@@ -60,6 +65,7 @@ def _service(
             if web_sessions_repo is not None
             else _FakeWebSessionsRepository()
         ),
+        email_auth=_FakeEmailAuthService(),
         generate_token=lambda: "test-token",
     )
 

@@ -1164,7 +1164,9 @@ async def _run_recalc(
             bmap = await Beatmap.from_bid(map_id)
             if bmap is None:
                 log(f"Recalc map not found: {map_id}.", Ansi.LYELLOW)
-                player.send_bot(f"Recalculation failed: beatmap {map_id} was not found.")
+                player.send_bot(
+                    f"Recalculation failed: beatmap {map_id} was not found."
+                )
                 return
 
             recalculated_scores, available = await _recalculate_map_scores(
@@ -1195,7 +1197,9 @@ async def _run_recalc(
         elif recalculated_scores == 0:
             message = f"No best scores found for beatmap {map_id}."
         else:
-            message = f"Recalculated {recalculated_scores} best scores on beatmap {map_id}."
+            message = (
+                f"Recalculated {recalculated_scores} best scores on beatmap {map_id}."
+            )
         player.send_bot(message)
     except asyncio.CancelledError:
         raise
@@ -1204,7 +1208,9 @@ async def _run_recalc(
             f"Failed in-game recalc for {scope}:\n{traceback.format_exc()}",
             Ansi.LRED,
         )
-        player.send_bot("Recalculation failed; the error was recorded in the server log.")
+        player.send_bot(
+            "Recalculation failed; the error was recorded in the server log."
+        )
     finally:
         current_task = asyncio.current_task()
         if _recalc_task is current_task:

@@ -127,6 +127,31 @@ class Map:
     hp: float
     diff: float
 
+    @property
+    def as_dict(self) -> dict[str, object]:
+        return {
+            "md5": self.md5,
+            "id": self.id,
+            "set_id": self.set_id,
+            "artist": self.artist,
+            "title": self.title,
+            "version": self.version,
+            "creator": self.creator,
+            "last_update": self.last_update,
+            "total_length": self.total_length,
+            "max_combo": self.max_combo,
+            "status": self.status,
+            "plays": self.plays,
+            "passes": self.passes,
+            "mode": self.mode,
+            "bpm": self.bpm,
+            "cs": self.cs,
+            "ar": self.ar,
+            "od": self.od,
+            "hp": self.hp,
+            "diff": self.diff,
+        }
+
 
 @dataclass(frozen=True, slots=True)
 class MapSetInfo:

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import cast
 
 from sqlalchemy import Column
 from sqlalchemy import Index
@@ -208,8 +209,11 @@ class UsersRepository:
 
     async def fetch_email(self, user_id: int) -> str | None:
         """Fetch only a user's email for privileged account management."""
-        return await self._database.fetch_val(
-            select(UsersTable.email).where(UsersTable.id == user_id),
+        return cast(
+            str | None,
+            await self._database.fetch_val(
+                select(UsersTable.email).where(UsersTable.id == user_id),
+            ),
         )
 
     async def fetch_password_hash(

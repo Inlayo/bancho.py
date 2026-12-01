@@ -345,9 +345,7 @@ async def test_admin_top_plays_filters_period_and_hidden_players(
     hidden_player = await factories.create_user(priv=0)
     admin = await factories.create_user(
         priv=int(
-            Privileges.UNRESTRICTED
-            | Privileges.VERIFIED
-            | Privileges.ADMINISTRATOR,
+            Privileges.UNRESTRICTED | Privileges.VERIFIED | Privileges.ADMINISTRATOR,
         ),
     )
     beatmap = await factories.create_map()

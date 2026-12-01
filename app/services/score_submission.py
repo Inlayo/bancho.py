@@ -1,8 +1,8 @@
 from __future__ import annotations
 
+import asyncio
 import copy
 import hashlib
-import asyncio
 from asyncio import TimerHandle
 from asyncio import get_running_loop
 from collections.abc import Awaitable
@@ -951,6 +951,10 @@ class ScoreSubmissionService:
         score: Score,
     ) -> ScoreSubmissionPersistenceResult:
         snapshot = capture_score_submission_state(score)
+        score_id: int | None = None
+        stats_result: ScoreStatsPersistenceResult | None = None
+        previous_first_place_score: FirstPlaceScore | None = None
+        unlocked_achievements: Sequence[Achievement] = ()
 
         for attempt in range(3):
             try:
@@ -985,6 +989,8 @@ class ScoreSubmissionService:
                 restore_score_submission_state(score, snapshot)
                 raise
 
+        assert score_id is not None
+        assert stats_result is not None
         return ScoreSubmissionPersistenceResult(
             score_id=score_id,
             previous_stats=stats_result.previous_stats,

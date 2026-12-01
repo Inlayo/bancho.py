@@ -44,6 +44,7 @@ def _make_match() -> SimpleNamespace:
             *[_slot(status=1, team=0) for _ in range(14)],
         ],
         host=SimpleNamespace(id=32),
+        host_id=32,
         mode=0,
         win_condition=2,
         team_type=2,

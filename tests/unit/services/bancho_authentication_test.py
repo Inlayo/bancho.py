@@ -139,7 +139,7 @@ async def test_authenticate_login_credentials_returns_user_from_cached_password(
     )
 
     assert authenticated_user is user
-    assert users.calls == [{"name": "cmyui", "fetch_all_fields": True}]
+    assert users.calls == [{"name": "cmyui", "fetch_all_fields": False}]
 
 
 async def test_authenticate_login_credentials_rejects_wrong_cached_password() -> None:

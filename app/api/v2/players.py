@@ -685,11 +685,7 @@ async def get_player_scores(
         PlayerScore.model_validate(
             {
                 **dataclasses.asdict(row.score),
-                "beatmap": (
-                    ScoreBeatmap.model_validate(row.beatmap)
-                    if row.beatmap is not None
-                    else None
-                ),
+                "beatmap": ScoreBeatmap.model_validate(row.beatmap),
             },
         )
         for row in scores

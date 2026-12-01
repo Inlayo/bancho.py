@@ -39,7 +39,7 @@ async def test_send_restriction_notice_includes_discord_appeal(
     )
 
 
-async def test_send_email_audits_recipient_subject_and_redacted_body(
+async def test_send_email_audits_recipient_subject_and_body(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(settings, "SMTP_HOST", "smtp.example.com")
@@ -50,6 +50,15 @@ async def test_send_email_audits_recipient_subject_and_redacted_body(
     audit_events: list[tuple[Embed, str]] = []
 
     class _FakeSMTP:
+        def __init__(
+            self,
+            host: str,
+            port: int,
+            *,
+            timeout: int,
+        ) -> None:
+            assert (host, port, timeout) == ("smtp.example.com", 465, 15)
+
         def __enter__(self) -> _FakeSMTP:
             return self
 
@@ -86,13 +95,13 @@ async def test_send_email_audits_recipient_subject_and_redacted_body(
     assert category == "email"
     assert embed.description is None
     assert [(field.name, field.value) for field in embed.fields] == [
-        ("Sender", "bancho.py <noreply@example.com>"),
-        ("Recipient", "p***@example.com"),
+        ("Sender", '"bancho.py" <noreply@example.com>'),
+        ("Recipient", "player@example.com"),
         ("Email Subject", "Verify your email address"),
         (
             "Email Body",
-            "Use token:\n\n[REDACTED]\n\n"
-            "https://example.com/register?token=[REDACTED]",
+            "Use token:\n\nsecret-token\n\n"
+            "https://example.com/register?token=secret-token",
         ),
     ]
 
@@ -122,12 +131,12 @@ async def test_send_email_audits_failure_with_message_details(
     assert category == "email"
     assert embed.title == "Email delivery failed"
     assert [(field.name, field.value) for field in embed.fields] == [
-        ("Sender", "bancho.py <noreply@example.com>"),
-        ("Recipient", "p***@example.com"),
+        ("Sender", '"bancho.py" <noreply@example.com>'),
+        ("Recipient", "player@example.com"),
         ("Email Subject", "Reset your password"),
         (
             "Email Body",
-            "Open https://example.com/reset?token=[REDACTED]",
+            "Open https://example.com/reset?token=secret-token",
         ),
         ("Error", "SMTP is not configured."),
     ]

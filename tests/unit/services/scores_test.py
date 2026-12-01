@@ -8,6 +8,7 @@ from app.constants.gamemodes import GameMode
 from app.constants.mods import Mods
 from app.objects.beatmap import Beatmap
 from app.objects.beatmap import BeatmapSet
+from app.repositories.maps import Map
 from app.repositories.scores import MapScoreListingRow
 from app.repositories.scores import MostPlayedMapRow
 from app.repositories.scores import PlayerScoreListingRow
@@ -15,10 +16,40 @@ from app.repositories.scores import ReplayHeader
 from app.repositories.scores import Score
 
 
+def _map_record(md5: str, *, id: int = 1) -> Map:
+    return Map(
+        id=id,
+        server="osu!",
+        set_id=1,
+        status=2,
+        md5=md5,
+        artist="Artist",
+        title="Title",
+        version="Hard",
+        creator="creator",
+        filename="Artist - Title (creator) [Hard].osu",
+        last_update=datetime(2024, 1, 1),
+        total_length=60,
+        max_combo=321,
+        frozen=False,
+        plays=3,
+        passes=2,
+        mode=0,
+        bpm=180.0,
+        cs=4.0,
+        ar=9.0,
+        od=8.0,
+        hp=6.0,
+        diff=5.0,
+    )
+
+
 class _FakeScoresRepository:
     def __init__(self) -> None:
         self.player_score_calls: list[dict[str, object | None]] = []
         self.map_score_calls: list[dict[str, object | None]] = []
+        self.known_map = _map_record("known-map")
+        self.other_map = _map_record("missing-map", id=2)
 
     async def fetch_count(
         self,
@@ -86,6 +117,7 @@ class _FakeScoresRepository:
         offset: int = 0,
         include_loved: bool,
         include_failed: bool,
+        pp_only: bool = False,
     ) -> list[PlayerScoreListingRow]:
         self.player_score_calls.append(
             {
@@ -98,6 +130,7 @@ class _FakeScoresRepository:
                 "offset": offset,
                 "include_loved": include_loved,
                 "include_failed": include_failed,
+                "pp_only": pp_only,
             },
         )
         return [
@@ -121,6 +154,7 @@ class _FakeScoresRepository:
                 play_time=datetime(2024, 1, 1),
                 time_elapsed=60_000,
                 perfect=1,
+                beatmap=self.known_map,
             ),
             PlayerScoreListingRow(
                 id=2,
@@ -142,6 +176,7 @@ class _FakeScoresRepository:
                 play_time=datetime(2024, 1, 2),
                 time_elapsed=60_000,
                 perfect=0,
+                beatmap=self.other_map,
             ),
         ]
 
@@ -296,7 +331,7 @@ def _service() -> (
     )
 
 
-async def test_scores_service_attaches_beatmaps_to_player_score_rows() -> None:
+async def test_scores_service_uses_joined_beatmaps_for_player_score_rows() -> None:
     service, scores_repo, beatmap_fetcher = _service()
 
     rows = await service.fetch_player_scores(
@@ -332,8 +367,9 @@ async def test_scores_service_attaches_beatmaps_to_player_score_rows() -> None:
                 play_time=datetime(2024, 1, 1),
                 time_elapsed=60_000,
                 perfect=1,
+                beatmap=scores_repo.known_map,
             ),
-            beatmap=beatmap_fetcher.known_beatmap,
+            beatmap=scores_repo.known_map,
         ),
         scores.PlayerScoreWithBeatmap(
             score=PlayerScoreListingRow(
@@ -356,8 +392,9 @@ async def test_scores_service_attaches_beatmaps_to_player_score_rows() -> None:
                 play_time=datetime(2024, 1, 2),
                 time_elapsed=60_000,
                 perfect=0,
+                beatmap=scores_repo.other_map,
             ),
-            beatmap=None,
+            beatmap=scores_repo.other_map,
         ),
     ]
     assert scores_repo.player_score_calls == [
@@ -371,10 +408,11 @@ async def test_scores_service_attaches_beatmaps_to_player_score_rows() -> None:
             "offset": 0,
             "include_loved": True,
             "include_failed": False,
+            "pp_only": False,
         },
     ]
-    assert beatmap_fetcher.md5s == ["known-map", "missing-map"]
-    assert beatmap_fetcher.max_active_calls == 2
+    assert beatmap_fetcher.md5s == []
+    assert beatmap_fetcher.max_active_calls == 0
 
 
 async def test_scores_service_fetches_map_score_listing_rows() -> None:

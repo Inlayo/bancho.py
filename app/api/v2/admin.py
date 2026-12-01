@@ -285,7 +285,9 @@ async def silence_admin_user(
         )
     target = await _load_target_player(user_id)
     if target is None or target.is_bot_client:
-        return responses.failure(message="Player not found.", status_code=status.HTTP_404_NOT_FOUND)
+        return responses.failure(
+            message="Player not found.", status_code=status.HTTP_404_NOT_FOUND
+        )
     if not _can_manage_target(actor, int(target.priv)):
         return responses.failure(
             message="Only developers can manage staff accounts.",
@@ -326,7 +328,9 @@ async def unsilence_admin_user(
         )
     target = await _load_target_player(user_id)
     if target is None or target.is_bot_client:
-        return responses.failure(message="Player not found.", status_code=status.HTTP_404_NOT_FOUND)
+        return responses.failure(
+            message="Player not found.", status_code=status.HTTP_404_NOT_FOUND
+        )
     if not _can_manage_target(actor, int(target.priv)):
         return responses.failure(
             message="Only developers can manage staff accounts.",
@@ -896,7 +900,12 @@ async def delete_admin_user_score(
 
     target = await _load_target_player(user_id)
     score = await scores.fetch_one(score_id)
-    if target is None or target.is_bot_client or score is None or score.userid != user_id:
+    if (
+        target is None
+        or target.is_bot_client
+        or score is None
+        or score.userid != user_id
+    ):
         return responses.failure(
             message="Player score not found.",
             status_code=status.HTTP_404_NOT_FOUND,

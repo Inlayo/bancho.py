@@ -191,13 +191,27 @@ async def test_recalc_updates_score_stats_and_leaderboards(
     leaderboard_updates: list[tuple[str, dict[str, float]]] = []
 
     class FakeScores:
-        async def fetch_many(self, **kwargs: object) -> list[object]:
+        def __init__(self) -> None:
+            self.fetch_many_calls: list[dict[str, object]] = []
+
+        async def fetch_count(self, **kwargs: object) -> int:
             assert kwargs == {
                 "map_md5": "map-md5",
                 "status": commands.SubmissionStatus.BEST,
                 "include_hidden_players": True,
             }
-            return [score]
+            return 1
+
+        async def fetch_many(self, **kwargs: object) -> list[object]:
+            self.fetch_many_calls.append(kwargs)
+            assert kwargs == {
+                "map_md5": "map-md5",
+                "status": commands.SubmissionStatus.BEST,
+                "after_id": 0 if len(self.fetch_many_calls) == 1 else 42,
+                "page_size": commands.RECALC_BATCH_SIZE,
+                "include_hidden_players": True,
+            }
+            return [score] if len(self.fetch_many_calls) == 1 else []
 
         async def partial_update(self, score_id: int, pp: float) -> None:
             updated_scores.append((score_id, pp))
@@ -259,6 +273,15 @@ async def test_recalc_updates_score_stats_and_leaderboards(
             leaderboard_updates.append((key, values))
 
     monkeypatch.setattr(commands, "get_legacy_repositories", lambda: repos)
+
+    async def fetch_beatmap_by_id(cls: type[commands.Beatmap], bid: int):
+        return beatmap if bid == 315 else None
+
+    monkeypatch.setattr(
+        commands.Beatmap,
+        "from_bid",
+        classmethod(fetch_beatmap_by_id),
+    )
     monkeypatch.setattr(commands, "PerformanceService", FakePerformanceService)
     monkeypatch.setattr(
         commands,
@@ -266,13 +289,27 @@ async def test_recalc_updates_score_stats_and_leaderboards(
         ensure_osu_file_is_available,
     )
     monkeypatch.setattr(app.state.sessions, "players", Players())
+    monkeypatch.setattr(
+        app.state.sessions,
+        "bot",
+        _player(id=1, name="BanchoBot", priv=Privileges.UNRESTRICTED),
+        raising=False,
+    )
     monkeypatch.setattr(app.state.services, "redis", FakeRedis())
+    monkeypatch.setattr(commands, "_recalc_task", None)
+    monkeypatch.setattr(commands, "_recalc_scope", None)
 
     response = await recalc(Context(player, "recalc", [], player))
+    assert response == (
+        "Recalculation started for beatmap #315. " "Use !recalc status to check it."
+    )
+    assert commands._recalc_task is not None
+    await commands._recalc_task
 
-    assert response == "Recalculated 1 best scores on beatmap 315."
     assert updated_scores == [(42, 9999.999)]
-    assert updated_stats == [(7, 0, 10000, 98.0)]
+    assert updated_stats == [
+        (7, GameMode.VANILLA_OSU, 10000, pytest.approx(98.0)),
+    ]
     assert leaderboard_updates == [
         ("bancho:leaderboard:0", {"7": 10000}),
         ("bancho:leaderboard:0:kr", {"7": 10000}),
@@ -292,7 +329,7 @@ async def test_recalc_logs_request_before_validating_args(
 
     response = await recalc(Context(player, "recalc", ["not-a-map"], player))
 
-    assert response == "Invalid syntax: !recalc [beatmap id]"
+    assert response == "Invalid syntax: !recalc [beatmap id|all|status]"
     assert log_messages[0].startswith(
         "In-game recalc requested by developer (id: 3)",
     )
@@ -316,6 +353,12 @@ async def test_restrict_command_expands_reason_and_refreshes_online_target(
     players.append(admin)
     players.append(target)
     monkeypatch.setattr(app.state.sessions, "players", players)
+    monkeypatch.setattr(
+        app.state.sessions,
+        "bot",
+        _player(id=1, name="BanchoBot", priv=Privileges.UNRESTRICTED),
+        raising=False,
+    )
 
     response = await process_commands(
         admin,
@@ -348,6 +391,12 @@ async def test_multiplayer_abort_requires_a_referee_and_resets_match_state(
     players.append(host)
     players.append(guest)
     monkeypatch.setattr(app.state.sessions, "players", players)
+    monkeypatch.setattr(
+        app.state.sessions,
+        "bot",
+        _player(id=1, name="BanchoBot", priv=Privileges.UNRESTRICTED),
+        raising=False,
+    )
     match = _match(host=host, guest=guest)
     match.in_progress = True
     for slot in match.slots[:2]:
@@ -435,7 +484,7 @@ async def test_tournament_room_commands_create_manage_and_close_room(
     assert match.has_public_history
     assert matches[match.id] is match
 
-    assert guest.join_match(match, "")
+    assert guest.join_match(match, match.passwd)
     assert spectator.join_channel(match.chat)
     match.tourney_clients.add(spectator.id)
 
@@ -491,12 +540,18 @@ async def test_invited_player_can_join_password_protected_match(
     for player in (host, invitee, outsider):
         players.append(player)
 
-    match = _match(host)
+    match = _match(host=host)
     match.passwd = "secret"
     channels = Channels()
     channels.append(match.chat)
     monkeypatch.setattr(app.state.sessions, "players", players)
     monkeypatch.setattr(app.state.sessions, "channels", channels)
+    monkeypatch.setattr(
+        app.state.sessions,
+        "bot",
+        _player(id=1, name="BanchoBot", priv=Privileges.UNRESTRICTED),
+        raising=False,
+    )
 
     response = await process_commands(
         host,
@@ -504,7 +559,10 @@ async def test_invited_player_can_join_password_protected_match(
         f"{app.settings.COMMAND_PREFIX}mp invite invitee",
     )
 
-    assert response == {"resp": "Invited invitee to the match.", "hidden": False}
+    assert response == {
+        "resp": "Invited <invitee (4)> to the match.",
+        "hidden": False,
+    }
     assert not outsider.join_match(match, "")
     assert invitee.join_match(match, "")
     assert invitee.id not in match.invited_players

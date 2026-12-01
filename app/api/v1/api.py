@@ -570,7 +570,7 @@ def format_player_score_with_beatmap(
         "play_time": score.play_time,
         "time_elapsed": score.time_elapsed,
         "perfect": score.perfect,
-        "beatmap": player_score.beatmap.as_dict if player_score.beatmap else None,
+        "beatmap": player_score.beatmap.as_dict,
     }
 
 

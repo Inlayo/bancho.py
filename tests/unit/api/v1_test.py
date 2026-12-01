@@ -95,6 +95,7 @@ def test_format_player_score_with_beatmap_preserves_v1_response_shape() -> None:
         play_time=play_time,
         time_elapsed=60_000,
         perfect=1,
+        beatmap=beatmap,
     )
 
     assert v1_api.format_player_score_with_beatmap(

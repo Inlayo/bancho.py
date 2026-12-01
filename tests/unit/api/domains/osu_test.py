@@ -4,6 +4,7 @@ import io
 from types import SimpleNamespace
 
 import pytest
+from fastapi import BackgroundTasks
 from starlette.datastructures import FormData
 from starlette.datastructures import UploadFile
 
@@ -374,7 +375,10 @@ async def test_beatmap_download_falls_back_to_next_mirror(
         return_value=httpx.Response(status_code=206),
     )
 
-    response = await osu.get_osz("123n")
+    response = await osu.get_osz(
+        background_tasks=BackgroundTasks(),
+        map_set_id="123n",
+    )
 
     assert response.status_code == 302
     assert response.headers["location"] == "https://osu.direct/d/123?n=0"
