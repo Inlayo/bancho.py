@@ -3,8 +3,8 @@ create table achievements
 	id int auto_increment
 		primary key,
 	file varchar(128) not null,
-	name varchar(128) charset utf8 not null,
-	`desc` varchar(256) charset utf8 not null,
+	name varchar(128) charset utf8mb4 collate utf8mb4_unicode_ci not null,
+	`desc` varchar(256) charset utf8mb4 collate utf8mb4_unicode_ci not null,
 	cond varchar(64) not null,
 	constraint achievements_desc_uindex
 		unique (`desc`),
@@ -33,8 +33,8 @@ create table clans
 (
 	id int auto_increment
 		primary key,
-	name varchar(16) charset utf8 not null,
-	tag varchar(6) charset utf8 not null,
+	name varchar(16) charset utf8mb4 collate utf8mb4_unicode_ci not null,
+	tag varchar(6) charset utf8mb4 collate utf8mb4_unicode_ci not null,
 	owner int not null,
 	created_at datetime not null,
 	constraint clans_name_uindex
@@ -65,7 +65,7 @@ create table comments
 	target_type enum('replay', 'map', 'song') not null,
 	userid int not null,
 	time int not null,
-	comment varchar(80) charset utf8 not null,
+	comment varchar(80) charset utf8mb4 collate utf8mb4_unicode_ci not null,
 	colour char(6) null comment 'rgb hex string'
 );
 
@@ -103,7 +103,7 @@ create table logs
 	`from` int not null comment 'both from and to are playerids',
 	`to` int not null,
 	`action` varchar(32) not null,
-	msg varchar(2048) charset utf8 null,
+	msg varchar(2048) charset utf8mb4 collate utf8mb4_unicode_ci null,
 	time datetime not null on update CURRENT_TIMESTAMP
 );
 
@@ -125,11 +125,11 @@ create table maps
 	set_id int not null,
 	status int not null,
 	md5 char(32) not null,
-	artist varchar(128) charset utf8 not null,
-	title varchar(128) charset utf8 not null,
-	version varchar(128) charset utf8 not null,
-	creator varchar(19) charset utf8 not null,
-	filename varchar(256) charset utf8 not null,
+	artist varchar(128) charset utf8mb4 collate utf8mb4_unicode_ci not null,
+	title varchar(128) charset utf8mb4 collate utf8mb4_unicode_ci not null,
+	version varchar(128) charset utf8mb4 collate utf8mb4_unicode_ci not null,
+	creator varchar(19) charset utf8mb4 collate utf8mb4_unicode_ci not null,
+	filename varchar(256) charset utf8mb4 collate utf8mb4_unicode_ci not null,
 	last_update datetime not null,
 	total_length int not null,
 	max_combo int not null,
@@ -336,8 +336,8 @@ create table users
 (
 	id int auto_increment
 		primary key,
-	name varchar(32) charset utf8 not null,
-	safe_name varchar(32) charset utf8 not null,
+	name varchar(32) charset utf8mb4 collate utf8mb4_unicode_ci not null,
+	safe_name varchar(32) charset utf8mb4 collate utf8mb4_unicode_ci not null,
 	email varchar(254) not null,
 	priv int default 1 not null,
 	pw_bcrypt char(60) not null,
@@ -350,10 +350,10 @@ create table users
 	clan_priv tinyint(1) default 0 not null,
 	preferred_mode int default 0 not null,
 	play_style int default 0 not null,
-	custom_badge_name varchar(16) charset utf8 null,
+	custom_badge_name varchar(16) charset utf8mb4 collate utf8mb4_unicode_ci null,
 	custom_badge_icon varchar(64) null,
-	userpage_content varchar(2048) charset utf8 null,
-	admin_note varchar(2048) charset utf8 null,
+	userpage_content varchar(2048) charset utf8mb4 collate utf8mb4_unicode_ci null,
+	admin_note varchar(2048) charset utf8mb4 collate utf8mb4_unicode_ci null,
 	api_key char(36) null,
 	constraint users_api_key_uindex
 		unique (api_key),

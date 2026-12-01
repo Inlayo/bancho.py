@@ -472,3 +472,26 @@ create index scores_fetch_leaderboard_generic_index
 	on scores (map_md5, status, mode);
 
 alter table users add column admin_note varchar(2048) charset utf8 null;
+
+# v5.3.1
+alter table achievements
+	modify name varchar(128) character set utf8mb4 collate utf8mb4_unicode_ci not null,
+	modify `desc` varchar(256) character set utf8mb4 collate utf8mb4_unicode_ci not null;
+alter table clans
+	modify name varchar(16) character set utf8mb4 collate utf8mb4_unicode_ci not null,
+	modify tag varchar(6) character set utf8mb4 collate utf8mb4_unicode_ci not null;
+alter table comments modify comment varchar(80) character set utf8mb4 collate utf8mb4_unicode_ci not null;
+alter table logs modify msg varchar(2048) character set utf8mb4 collate utf8mb4_unicode_ci null;
+alter table mail modify msg varchar(2048) character set utf8mb4 collate utf8mb4_unicode_ci not null;
+alter table maps
+	modify artist varchar(128) character set utf8mb4 collate utf8mb4_unicode_ci not null,
+	modify title varchar(128) character set utf8mb4 collate utf8mb4_unicode_ci not null,
+	modify version varchar(128) character set utf8mb4 collate utf8mb4_unicode_ci not null,
+	modify creator varchar(19) character set utf8mb4 collate utf8mb4_unicode_ci not null,
+	modify filename varchar(256) character set utf8mb4 collate utf8mb4_unicode_ci not null;
+alter table users
+	modify name varchar(32) character set utf8mb4 collate utf8mb4_unicode_ci not null,
+	modify safe_name varchar(32) character set utf8mb4 collate utf8mb4_unicode_ci not null,
+	modify custom_badge_name varchar(16) character set utf8mb4 collate utf8mb4_unicode_ci null,
+	modify userpage_content varchar(2048) character set utf8mb4 collate utf8mb4_unicode_ci null,
+	modify admin_note varchar(2048) character set utf8mb4 collate utf8mb4_unicode_ci null;

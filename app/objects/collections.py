@@ -263,9 +263,15 @@ class Players(list[Player]):
             return
 
         super().remove(player)
-        del self._by_token[player.token]
-        del self._by_id[player.id]
-        del self._by_name[player.safe_name]
+
+        # A player can have stale or replaced lookup entries during reconnect
+        # and logout races. Only remove entries that still point to this object.
+        if self._by_token.get(player.token) is player:
+            del self._by_token[player.token]
+        if self._by_id.get(player.id) is player:
+            del self._by_id[player.id]
+        if self._by_name.get(player.safe_name) is player:
+            del self._by_name[player.safe_name]
 
 
 async def initialize_ram_caches() -> None:
