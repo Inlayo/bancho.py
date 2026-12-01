@@ -113,6 +113,20 @@ bancho.py is a backend server — it does not include a website. to pair it with
 
 ## updating your server
 
+For a source checkout with the project directory bind-mounted into the container,
+you can enable automatic application reloads by setting `AUTO_RELOAD=True` in
+`.env` and recreating only the bancho service once:
+
+```sh
+docker compose up -d --force-recreate bancho
+```
+
+After that, Python source changes are picked up automatically without restarting
+the container. The application process still restarts, so in-flight requests or
+connections may briefly disconnect. Keep `AUTO_RELOAD=False` for normal production
+deployments; image, dependency, environment, and database changes still require
+their usual rebuild or migration steps.
+
 to update your instance to the latest bancho.py:
 
 ```sh

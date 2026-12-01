@@ -473,7 +473,7 @@ create index scores_fetch_leaderboard_generic_index
 
 alter table users add column admin_note varchar(2048) charset utf8 null;
 
-# v5.3.1
+# v5.3.0
 alter table achievements
 	modify name varchar(128) character set utf8mb4 collate utf8mb4_unicode_ci not null,
 	modify `desc` varchar(256) character set utf8mb4 collate utf8mb4_unicode_ci not null;

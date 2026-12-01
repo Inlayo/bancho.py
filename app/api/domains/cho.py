@@ -603,39 +603,68 @@ async def get_allowed_client_versions(osu_stream: OsuStream) -> set[date] | None
 
     Returns None if the connection to the osu! api fails.
     """
-    osu_stream_str = osu_stream.value
-    if osu_stream in (OsuStream.STABLE, OsuStream.BETA):
-        osu_stream_str += "40"  # i wonder why this exists
+    # osu! API changelog streams differ from the stream suffix sent by clients.
+    # The API currently exposes stable clients as `stable40`; beta clients use
+    # the same stream. Other client streams without a changelog equivalent are
+    # left unchecked rather than being rejected due to an empty result.
+    osu_stream_names = {
+        OsuStream.STABLE: "stable40",
+        OsuStream.BETA: "stable40",
+        OsuStream.CUTTINGEDGE: "cuttingedge",
+    }
+    osu_stream_str = osu_stream_names.get(osu_stream)
+    if osu_stream_str is None:
+        return None
 
     try:
         response = await services.http_client.get(
             OSU_API_V2_CHANGELOG_URL,
             params={"stream": osu_stream_str},
-            timeout=2.0,
+            timeout=5.0,
         )
     except httpx.RequestError as exc:
         log(
-            f"Could not check osu! client versions for {osu_stream_str}: {exc}",
+            f"Could not check osu! client versions for {osu_stream_str}; "
+            f"allowing the client to connect: {exc}",
             Ansi.LYELLOW,
         )
         return None
     if not response.is_success:
         return None
 
+    changelog = response.json()
     allowed_client_versions: set[date] = set()
-    for build in response.json()["builds"]:
+    for build in changelog.get("builds", []):
+        build_stream = build.get("update_stream")
+        if (
+            not isinstance(build_stream, dict)
+            or build_stream.get("name") != osu_stream_str
+        ):
+            continue
+
+        build_version = build.get("version")
+        if not isinstance(build_version, str):
+            continue
+
+        version_match = re.fullmatch(r"(?P<date>\d{8})(?:\.\d)?", build_version)
+        if version_match is None:
+            continue
+
+        version_date = version_match["date"]
         version = date(
-            int(build["version"][0:4]),
-            int(build["version"][4:6]),
-            int(build["version"][6:8]),
+            int(version_date[0:4]),
+            int(version_date[4:6]),
+            int(version_date[6:8]),
         )
         allowed_client_versions.add(version)
-        if any(entry["major"] for entry in build["changelog_entries"]):
+        if any(
+            entry.get("major", False) for entry in build.get("changelog_entries", [])
+        ):
             # this build is a major iteration to the client
             # don't allow anything older than this
             break
 
-    return allowed_client_versions
+    return allowed_client_versions or None
 
 
 def parse_adapters_string(adapters_string: str) -> tuple[list[str], bool]:
