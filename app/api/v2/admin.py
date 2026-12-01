@@ -323,7 +323,8 @@ async def silence_admin_user(
     target = await _load_target_player(user_id)
     if target is None or target.is_bot_client:
         return responses.failure(
-            message="Player not found.", status_code=status.HTTP_404_NOT_FOUND
+            message="Player not found.",
+            status_code=status.HTTP_404_NOT_FOUND,
         )
     if not _can_manage_target(actor, int(target.priv)):
         return responses.failure(
@@ -366,7 +367,8 @@ async def unsilence_admin_user(
     target = await _load_target_player(user_id)
     if target is None or target.is_bot_client:
         return responses.failure(
-            message="Player not found.", status_code=status.HTTP_404_NOT_FOUND
+            message="Player not found.",
+            status_code=status.HTTP_404_NOT_FOUND,
         )
     if not _can_manage_target(actor, int(target.priv)):
         return responses.failure(

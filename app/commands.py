@@ -1168,7 +1168,7 @@ async def _run_recalc(
             if bmap is None:
                 log(f"Recalc map not found: {map_id}.", Ansi.LYELLOW)
                 player.send_bot(
-                    f"Recalculation failed: beatmap {map_id} was not found."
+                    f"Recalculation failed: beatmap {map_id} was not found.",
                 )
                 return
 
@@ -1216,7 +1216,7 @@ async def _run_recalc(
             Ansi.LRED,
         )
         player.send_bot(
-            "Recalculation failed; the error was recorded in the server log."
+            "Recalculation failed; the error was recorded in the server log.",
         )
     finally:
         current_task = asyncio.current_task()
