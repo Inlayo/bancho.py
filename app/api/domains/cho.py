@@ -292,9 +292,26 @@ async def bancho_handler(
     # allowing logic to be implemented around the actual handler.
     # NOTE: any unhandled packets will be ignored internally.
 
-    with memoryview(await request.body()) as body_view:
+    body_started = time.perf_counter()
+    body = await request.body()
+    body_elapsed = time.perf_counter() - body_started
+    if body_elapsed >= 5.0:
+        log(
+            f"Slow Bancho request body for {player}: {body_elapsed:.2f}s",
+            Ansi.LYELLOW,
+        )
+
+    with memoryview(body) as body_view:
         for packet in BanchoPacketReader(body_view, packet_map):
+            packet_started = time.perf_counter()
             await packet.handle(player)
+            packet_elapsed = time.perf_counter() - packet_started
+            if packet_elapsed >= 5.0:
+                log(
+                    f"Slow Bancho packet handler {type(packet).__name__} for "
+                    f"{player}: {packet_elapsed:.2f}s",
+                    Ansi.LYELLOW,
+                )
 
     response_data = player.dequeue()
     return Response(content=response_data)
