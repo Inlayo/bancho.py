@@ -73,8 +73,21 @@ class BanchoAuthenticationService:
         if player is None or player.pw_bcrypt is None:
             return None
 
-        if self.password_cache.get(player.pw_bcrypt) != password_md5.encode():
+        password_md5_bytes = password_md5.encode()
+        cached_password_md5 = self.password_cache.get(player.pw_bcrypt)
+        if cached_password_md5 is not None:
+            return player if cached_password_md5 == password_md5_bytes else None
+
+        # The bounded password cache can evict an online player's entry while
+        # their session is still active. Verify against the session's bcrypt
+        # hash on a miss, then restore the cache entry for subsequent requests.
+        try:
+            if not bcrypt.checkpw(password_md5_bytes, player.pw_bcrypt):
+                return None
+        except ValueError:
             return None
+
+        cache_password(self.password_cache, player.pw_bcrypt, password_md5_bytes)
 
         return player
 

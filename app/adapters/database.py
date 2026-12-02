@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+import asyncio
 from typing import Any
 from typing import cast
 
 from databases import Database as _Database
 from databases.core import Transaction
+from pymysql.err import OperationalError
 from sqlalchemy.dialects.mysql.mysqldb import MySQLDialect_mysqldb
 from sqlalchemy.sql.compiler import Compiled
 from sqlalchemy.sql.expression import ClauseElement
@@ -142,7 +144,17 @@ class Database:
             query, _ = self._compile(query)
 
         with Timer() as timer:
-            await self._database.execute_many(query, params)
+            for attempt in range(3):
+                try:
+                    await self._database.execute_many(query, params)
+                    break
+                except OperationalError as exc:
+                    # MySQL deadlocks are transient. Retrying this one bulk
+                    # write is safe: its only caller currently writes map rows
+                    # with idempotent REPLACE statements.
+                    if exc.args[0] != 1213 or attempt == 2:
+                        raise
+                    await asyncio.sleep(0.05 * (attempt + 1))
 
         if settings.DEBUG:
             time_elapsed = timer.elapsed()
