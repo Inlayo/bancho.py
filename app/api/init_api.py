@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import io
+import logging
 import pprint
 import sys
 from collections.abc import AsyncIterator
@@ -137,10 +138,20 @@ def init_exception_handlers(asgi_app: BanchoAPI) -> None:
             request.url.path == "/web/osu-submit-modular-selector.php"
             and exc.status_code == status.HTTP_400_BAD_REQUEST
         ):
-            log(
-                f"Rejected incomplete score submission: {exc.detail}",
-                Ansi.LYELLOW,
-            )
+            if exc.detail == "There was an error parsing the body":
+                # osu! may cancel an in-flight replay upload when a client
+                # exits. This is handled below as a normal failed submission;
+                # keep it available for troubleshooting without warning-level
+                # noise during routine client disconnects.
+                logging.getLogger(__name__).debug(
+                    "Rejected incomplete score submission: %s",
+                    exc.detail,
+                )
+            else:
+                log(
+                    f"Rejected incomplete score submission: {exc.detail}",
+                    Ansi.LYELLOW,
+                )
             return Response(b"error: no")
 
         return ORJSONResponse(
