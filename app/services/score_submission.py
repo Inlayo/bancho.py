@@ -1056,6 +1056,16 @@ class ScoreSubmissionService:
 
             # return b"error: ban"
 
+        # Duplicate detection must not trust a client-supplied checksum when
+        # integrity validation fails. Canonicalize it from the parsed score
+        # and request metadata so a bad/reused checksum cannot block a
+        # different score from being submitted.
+        score.client_checksum = score.compute_online_checksum(
+            osu_version=request.osu_version,
+            osu_client_hash=request.client_hash,
+            storyboard_checksum=request.storyboard_md5 or "",
+        )
+
         # we should update their activity no matter
         # what the result of the score submission is.
         player.update_latest_activity_soon()
