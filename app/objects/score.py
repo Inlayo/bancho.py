@@ -16,7 +16,7 @@ from app.constants.mods import Mods
 from app.constants.score_statuses import SubmissionStatus
 from app.objects.beatmap import Beatmap
 from app.repositories.legacy import get_legacy_repositories
-from app.services.performance import PerformanceService
+from app.services.performance import calculate_performances_async
 from app.services.performance import ScoreParams
 
 if TYPE_CHECKING:
@@ -295,7 +295,7 @@ class Score:
         assert num_better_scores is not None
         return num_better_scores + 1
 
-    def calculate_performance(self, beatmap_id: int) -> tuple[float, float]:
+    async def calculate_performance(self, beatmap_id: int) -> tuple[float, float]:
         """Calculate PP and star rating for our score."""
         mode_vn = self.mode.as_vanilla
 
@@ -311,7 +311,7 @@ class Score:
             nmiss=self.nmiss,
         )
 
-        result = PerformanceService().calculate_performances(
+        result = await calculate_performances_async(
             osu_file_path=str(BEATMAPS_PATH / f"{beatmap_id}.osu"),
             scores=[score_args],
         )

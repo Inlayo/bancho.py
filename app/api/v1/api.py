@@ -28,7 +28,7 @@ from app.objects.beatmap import ensure_osu_file_is_available
 from app.repositories.users import User
 from app.services.clans import ClansService
 from app.services.performance import PerformanceResult
-from app.services.performance import PerformanceService
+from app.services.performance import calculate_performances_async
 from app.services.performance import ScoreParams
 from app.services.player_leaderboards import PlayerLeaderboardsService
 from app.services.players import PlayersService
@@ -81,10 +81,6 @@ async def api_calculate_pp(
     combo: int = Query(None, max=2_147_483_647),
     acclist: list[float] = Query([100, 99, 98, 95], alias="acc"),
     token: HTTPCredentials | None = Depends(http_bearer_scheme),
-    performance_service: Annotated[
-        PerformanceService,
-        Depends(api_dependencies.get_performance_service),
-    ],
 ) -> Response:
     """Calculates the PP of a specified map with specified score parameters."""
 
@@ -132,9 +128,9 @@ async def api_calculate_pp(
             ),
         )
 
-    results = performance_service.calculate_performances(
-        str(BEATMAPS_PATH / f"{beatmap.id}.osu"),
-        scores,
+    results = await calculate_performances_async(
+        osu_file_path=str(BEATMAPS_PATH / f"{beatmap.id}.osu"),
+        scores=scores,
     )
 
     final_results = [

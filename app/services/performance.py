@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import math
 from collections.abc import Iterable
 from dataclasses import dataclass
@@ -141,3 +142,21 @@ class PerformanceService:
             )
 
         return results
+
+
+# PP calculation is CPU-heavy and is called from async request handlers. Keep
+# it off the event loop and serialize it on small single-core deployments.
+_performance_calculation_lock = asyncio.Semaphore(1)
+
+
+async def calculate_performances_async(
+    *,
+    osu_file_path: str,
+    scores: Iterable[ScoreParams],
+) -> list[PerformanceResult]:
+    async with _performance_calculation_lock:
+        return await asyncio.to_thread(
+            PerformanceService().calculate_performances,
+            osu_file_path,
+            scores,
+        )

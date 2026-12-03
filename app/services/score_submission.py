@@ -383,7 +383,7 @@ async def calculate_score_submission_status(
         expected_md5=score.bmap.md5,
     )
     if osu_file_available:
-        score.pp, score.sr = score.calculate_performance(score.bmap.id)
+        score.pp, score.sr = await score.calculate_performance(score.bmap.id)
 
         if score.passed:
             await score.calculate_status()

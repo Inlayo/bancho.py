@@ -519,7 +519,10 @@ async def get_player_status(
         Depends(api_dependencies.get_players_service),
     ],
 ) -> Success[PlayerStatus] | Failure:
-    player = await players_service.fetch_player(player_id)
+    # Status is only available for online players. Check the in-memory
+    # session collection first so routine probes for offline users do not
+    # perform an unnecessary SQL query before returning 404.
+    player = players_service.fetch_online_player(user_id=player_id, username=None)
     if player is None or not can_view_player(
         viewer=actor,
         target_id=player.id,
@@ -530,20 +533,13 @@ async def get_player_status(
             status_code=status.HTTP_404_NOT_FOUND,
         )
 
-    status_data = players_service.fetch_player_status(player_id)
-    if status_data is None:
-        return responses.failure(
-            message="Player status not found.",
-            status_code=status.HTTP_404_NOT_FOUND,
-        )
-
     response = PlayerStatus(
-        login_time=status_data.login_time,
-        action=status_data.action,
-        info_text=status_data.info_text,
-        mode=status_data.mode,
-        mods=status_data.mods,
-        beatmap_id=status_data.beatmap_id,
+        login_time=int(player.login_time),
+        action=int(player.status.action),
+        info_text=player.status.info_text,
+        mode=int(player.status.mode),
+        mods=int(player.status.mods),
+        beatmap_id=player.status.map_id,
     )
     return responses.success(response)
 

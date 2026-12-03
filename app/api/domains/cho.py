@@ -65,11 +65,12 @@ from app.packets import ClientPackets
 from app.packets import LoginFailureReason
 from app.repositories.legacy import get_legacy_repositories
 from app.services.bancho import BanchoLoginService
-from app.services.performance import PerformanceService
+from app.services.performance import calculate_performances_async
 from app.services.performance import ScoreParams
 from app.state import services
 
 OSU_API_V2_CHANGELOG_URL = "https://osu.ppy.sh/api/v2/changelog"
+BANCHO_REQUEST_BODY_TIMEOUT = 30.0
 
 BEATMAPS_PATH = Path.cwd() / ".data/osu"
 DISK_CHAT_LOG_FILE = ".data/logs/chat.log"
@@ -293,7 +294,16 @@ async def bancho_handler(
     # NOTE: any unhandled packets will be ignored internally.
 
     body_started = time.perf_counter()
-    body = await request.body()
+    try:
+        async with asyncio.timeout(BANCHO_REQUEST_BODY_TIMEOUT):
+            body = await request.body()
+    except TimeoutError:
+        log(
+            f"Timed out reading Bancho request body for {player} after "
+            f"{BANCHO_REQUEST_BODY_TIMEOUT:.0f}s.",
+            Ansi.LYELLOW,
+        )
+        return Response(status_code=408)
     body_elapsed = time.perf_counter() - body_started
     if body_elapsed >= 5.0:
         log(
@@ -1359,7 +1369,7 @@ class SendPrivateMessage(BasePacket):
                                 for acc in app.settings.PP_CACHED_ACCURACIES
                             ]
 
-                            results = PerformanceService().calculate_performances(
+                            results = await calculate_performances_async(
                                 osu_file_path=str(BEATMAPS_PATH / f"{bmap.id}.osu"),
                                 scores=scores,
                             )

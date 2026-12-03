@@ -67,7 +67,7 @@ from app.services.clans import ClansService
 from app.services.clans import CreateClanResultCode
 from app.services.clans import LeaveClanResultCode
 from app.services.clans import TransferClanResultCode
-from app.services.performance import PerformanceService
+from app.services.performance import calculate_performances_async
 from app.services.performance import ScoreParams
 from app.services.score_submission import calculate_weighted_accuracy
 from app.services.score_submission import calculate_weighted_pp
@@ -534,7 +534,7 @@ async def _with(ctx: Context) -> str | None:
         score_args.acc = acc
         msg_fields.append(f"{acc:.2f}%")
 
-    result = PerformanceService().calculate_performances(
+    result = await calculate_performances_async(
         osu_file_path=str(BEATMAPS_PATH / f"{bmap.id}.osu"),
         scores=[score_args],  # calculate one score
     )
@@ -1161,7 +1161,10 @@ async def _run_recalc(
                     skipped_maps += int(not available)
 
                 after_map_id = map_batch[-1][0]
-                await asyncio.sleep(0)
+                # Recalculation is CPU and database intensive. Give the game
+                # server a short scheduling window between map batches so a
+                # full-server recalc cannot monopolize a single-core VPS.
+                await asyncio.sleep(0.1)
         else:
             assert map_id is not None
             bmap = await Beatmap.from_bid(map_id)
@@ -1321,8 +1324,7 @@ async def _recalculate_map_scores(
             )
             for score in scores
         ]
-        results = await asyncio.to_thread(
-            PerformanceService().calculate_performances,
+        results = await calculate_performances_async(
             osu_file_path=str(BEATMAPS_PATH / f"{map_id}.osu"),
             scores=score_args,
         )
@@ -1355,6 +1357,8 @@ async def _recalculate_map_scores(
             f"{score_count} scores; PP changed for {changed_scores}.",
             Ansi.LCYAN,
         )
+        # Keep score recalculation responsive under constrained CPU and RAM.
+        await asyncio.sleep(0.05)
 
     return recalculated, changed_scores, True
 
