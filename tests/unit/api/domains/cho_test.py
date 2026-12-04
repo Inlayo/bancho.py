@@ -144,13 +144,13 @@ async def test_allowed_client_versions_fail_open_on_upstream_timeout(
         lambda message, *args, **kwargs: log_messages.append(message),
     )
 
-    versions = await cho.get_allowed_client_versions(OsuStream.STABLE)
+    version = await cho.get_latest_client_version(OsuStream.STABLE)
 
-    assert versions is None
+    assert version is None
     assert calls == [
         (
             cho.OSU_API_V2_CHANGELOG_URL,
-            {"params": {"stream": "stable40"}, "timeout": 5.0},
+            {"timeout": 5.0},
         ),
     ]
     assert log_messages == [

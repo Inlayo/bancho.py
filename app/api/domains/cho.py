@@ -622,18 +622,8 @@ def parse_osu_version_string(osu_version_string: str) -> OsuVersion | None:
     return osu_version
 
 
-async def get_allowed_client_versions(osu_stream: OsuStream) -> set[date] | None:
-    """
-    Return a list of acceptable client versions for the given stream.
-
-    This is used to determine whether a client is too old to connect to the server.
-
-    Returns None if the connection to the osu! api fails.
-    """
-    # osu! API changelog streams differ from the stream suffix sent by clients.
-    # The API currently exposes stable clients as `stable40`; beta clients use
-    # the same stream. Other client streams without a changelog equivalent are
-    # left unchecked rather than being rejected due to an empty result.
+async def get_latest_client_version(osu_stream: OsuStream) -> tuple[date, int] | None:
+    """Return the latest build version for a supported osu! client stream."""
     osu_stream_names = {
         OsuStream.STABLE: "stable40",
         OsuStream.BETA: "stable40",
@@ -646,7 +636,6 @@ async def get_allowed_client_versions(osu_stream: OsuStream) -> set[date] | None
     try:
         response = await services.http_client.get(
             OSU_API_V2_CHANGELOG_URL,
-            params={"stream": osu_stream_str},
             timeout=5.0,
         )
     except httpx.RequestError as exc:
@@ -659,39 +648,37 @@ async def get_allowed_client_versions(osu_stream: OsuStream) -> set[date] | None
     if not response.is_success:
         return None
 
-    changelog = response.json()
-    allowed_client_versions: set[date] = set()
-    for build in changelog.get("builds", []):
-        build_stream = build.get("update_stream")
-        if (
-            not isinstance(build_stream, dict)
-            or build_stream.get("name") != osu_stream_str
-        ):
-            continue
+    payload = response.json()
+    streams = payload.get("streams", [])
+    if not isinstance(streams, list):
+        return None
 
-        build_version = build.get("version")
+    for stream in streams:
+        if not isinstance(stream, dict) or stream.get("name") != osu_stream_str:
+            continue
+        latest_build = stream.get("latest_build")
+        if not isinstance(latest_build, dict):
+            return None
+        build_version = latest_build.get("version")
         if not isinstance(build_version, str):
-            continue
-
-        version_match = re.fullmatch(r"(?P<date>\d{8})(?:\.\d)?", build_version)
-        if version_match is None:
-            continue
-
-        version_date = version_match["date"]
-        version = date(
-            int(version_date[0:4]),
-            int(version_date[4:6]),
-            int(version_date[6:8]),
+            return None
+        version_match = re.fullmatch(
+            r"(?P<date>\d{8})(?:\.(?P<revision>\d+))?",
+            build_version,
         )
-        allowed_client_versions.add(version)
-        if any(
-            entry.get("major", False) for entry in build.get("changelog_entries", [])
-        ):
-            # this build is a major iteration to the client
-            # don't allow anything older than this
-            break
+        if version_match is None:
+            return None
+        version_date = version_match["date"]
+        return (
+            date(
+                int(version_date[0:4]),
+                int(version_date[4:6]),
+                int(version_date[6:8]),
+            ),
+            int(version_match["revision"] or 0),
+        )
 
-    return allowed_client_versions or None
+    return None
 
 
 def parse_adapters_string(adapters_string: str) -> tuple[list[str], bool]:
@@ -746,13 +733,14 @@ async def handle_osu_login_request(
         }
 
     if app.settings.DISALLOW_OLD_CLIENTS:
-        allowed_client_versions = await get_allowed_client_versions(
+        latest_client_version = await get_latest_client_version(
             osu_version.stream,
         )
-        # in the case where the osu! api fails, we'll allow the client to connect
+        # If the osu! API is unavailable, leave the client unchecked.
+        client_version = (osu_version.date, osu_version.revision or 0)
         if (
-            allowed_client_versions is not None
-            and osu_version.date not in allowed_client_versions
+            latest_client_version is not None
+            and client_version < latest_client_version
         ):
             return {
                 "osu_token": "client-too-old",
