@@ -156,7 +156,7 @@ async def test_allowed_client_versions_fail_open_on_upstream_timeout(
     assert log_messages == [
         "Could not check osu! client versions for stable40; "
         "allowing the client to connect: "
-        "upstream connection timed out",
+        "ConnectTimeout: ConnectTimeout('upstream connection timed out')",
     ]
 
 

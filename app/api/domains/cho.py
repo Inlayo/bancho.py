@@ -641,7 +641,8 @@ async def get_latest_client_version(osu_stream: OsuStream) -> tuple[date, int] |
     except httpx.RequestError as exc:
         log(
             f"Could not check osu! client versions for {osu_stream_str}; "
-            f"allowing the client to connect: {exc}",
+            f"allowing the client to connect: "
+            f"{type(exc).__name__}: {exc!r}",
             Ansi.LYELLOW,
         )
         return None
