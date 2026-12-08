@@ -89,6 +89,10 @@ router = APIRouter(
 _queued_beatmap_set_indexing: set[int] = set()
 _queued_beatmap_md5_indexing: set[str] = set()
 _beatmap_index_tasks: set[asyncio.Task[None]] = set()
+_beatmap_set_indexing_events: dict[int, asyncio.Event] = {}
+_beatmap_md5_indexing_events: dict[str, asyncio.Event] = {}
+_beatmap_set_indexing_results: dict[int, bool] = {}
+_beatmap_md5_indexing_results: dict[str, bool] = {}
 _beatmap_index_semaphore = asyncio.Semaphore(2)
 
 
@@ -100,19 +104,31 @@ def _queue_beatmap_set_indexing(
         return
 
     _queued_beatmap_set_indexing.add(set_id)
+    _beatmap_set_indexing_events[set_id] = asyncio.Event()
+    _beatmap_set_indexing_results.pop(set_id, None)
     background_tasks.add_task(_index_beatmap_set, set_id)
 
 
 async def _index_beatmap_set(set_id: int) -> None:
+    indexed = False
     try:
         async with _beatmap_index_semaphore:
             beatmap_set = await BeatmapSet.from_bsid(set_id)
-            if beatmap_set is not None:
-                await ensure_osu_files_for_beatmap_set(beatmap_set)
+            if beatmap_set is None:
+                indexed = True
+            else:
+                indexed = await ensure_osu_files_for_beatmap_set(beatmap_set)
+                if indexed:
+                    for beatmap in beatmap_set.maps:
+                        app.state.cache.unsubmitted.discard(beatmap.md5)
     except Exception as exc:
         log(f"Failed to index beatmap set {set_id}: {exc}", Ansi.LRED)
     finally:
         _queued_beatmap_set_indexing.discard(set_id)
+        _beatmap_set_indexing_results[set_id] = indexed
+        event = _beatmap_set_indexing_events.pop(set_id, None)
+        if event is not None:
+            event.set()
 
 
 def _queue_beatmap_md5_indexing(
@@ -123,43 +139,71 @@ def _queue_beatmap_md5_indexing(
         return
 
     _queued_beatmap_md5_indexing.add(map_md5)
+    _beatmap_md5_indexing_events[map_md5] = asyncio.Event()
+    _beatmap_md5_indexing_results.pop(map_md5, None)
     background_tasks.add_task(_index_beatmap_md5, map_md5)
 
 
 def _schedule_beatmap_set_indexing(set_id: int) -> None:
-    """Index a map set without keeping its triggering HTTP request open."""
+    """Start indexing a map set so concurrent requests can await the same work."""
     if set_id in _queued_beatmap_set_indexing:
         return
 
     _queued_beatmap_set_indexing.add(set_id)
+    _beatmap_set_indexing_events[set_id] = asyncio.Event()
+    _beatmap_set_indexing_results.pop(set_id, None)
     task = asyncio.create_task(_index_beatmap_set(set_id))
     _beatmap_index_tasks.add(task)
     task.add_done_callback(_beatmap_index_tasks.discard)
 
 
 def _schedule_beatmap_md5_indexing(map_md5: str) -> None:
-    """Index a map without keeping its triggering HTTP request open."""
+    """Start indexing a map so concurrent requests can await the same work."""
     if map_md5 in _queued_beatmap_md5_indexing:
         return
 
     _queued_beatmap_md5_indexing.add(map_md5)
+    _beatmap_md5_indexing_events[map_md5] = asyncio.Event()
+    _beatmap_md5_indexing_results.pop(map_md5, None)
     task = asyncio.create_task(_index_beatmap_md5(map_md5))
     _beatmap_index_tasks.add(task)
     task.add_done_callback(_beatmap_index_tasks.discard)
 
 
+async def _wait_for_beatmap_set_indexing(set_id: int) -> bool:
+    event = _beatmap_set_indexing_events.get(set_id)
+    if event is not None:
+        await event.wait()
+    return _beatmap_set_indexing_results.get(set_id, False)
+
+
+async def _wait_for_beatmap_md5_indexing(map_md5: str) -> bool:
+    event = _beatmap_md5_indexing_events.get(map_md5)
+    if event is not None:
+        await event.wait()
+    return _beatmap_md5_indexing_results.get(map_md5, False)
+
+
 async def _index_beatmap_md5(map_md5: str) -> None:
+    indexed = False
     try:
         async with _beatmap_index_semaphore:
             beatmap = await Beatmap.from_md5(map_md5)
             if beatmap is not None:
-                await ensure_osu_files_for_beatmap_set(beatmap.set)
+                indexed = await ensure_osu_files_for_beatmap_set(beatmap.set)
+                if indexed:
+                    app.state.cache.unsubmitted.discard(map_md5)
             else:
+                indexed = True
                 cache_map_md5(app.state.cache.unsubmitted, map_md5)
     except Exception as exc:
         log(f"Failed to index beatmap {map_md5}: {exc}", Ansi.LRED)
     finally:
         _queued_beatmap_md5_indexing.discard(map_md5)
+        _beatmap_md5_indexing_results[map_md5] = indexed
+        event = _beatmap_md5_indexing_events.pop(map_md5, None)
+        if event is not None:
+            event.set()
 
 
 """ /web/ handlers """
@@ -1006,15 +1050,19 @@ async def getScores(
     if player is None:
         return Response(status_code=status.HTTP_401_UNAUTHORIZED)
 
-    # Respond using cached or stored map metadata. Refreshing expired mapsets
-    # can require many sequential external API requests, so queue that work
-    # after the leaderboard response has been sent.
+    # Resolve cached map metadata quickly, then wait for any required indexing
+    # before deciding that the map has no leaderboard submissions.
     bmap = await Beatmap.from_md5_cached(map_md5, set_id=map_set_id)
     set_id = bmap.set_id if bmap is not None else map_set_id
     if set_id > 0:
         _schedule_beatmap_set_indexing(set_id)
+        files_ready = await _wait_for_beatmap_set_indexing(set_id)
     else:
         _schedule_beatmap_md5_indexing(map_md5)
+        files_ready = await _wait_for_beatmap_md5_indexing(map_md5)
+
+    if not files_ready:
+        return Response(status_code=status.HTTP_503_SERVICE_UNAVAILABLE)
 
     leaderboard = await beatmap_leaderboard_service.fetch_leaderboard(
         player=player,

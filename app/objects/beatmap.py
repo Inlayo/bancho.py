@@ -189,10 +189,15 @@ async def ensure_osu_file_is_available(
     return True
 
 
-async def ensure_osu_files_for_beatmap_set(beatmap_set: BeatmapSet) -> None:
+async def ensure_osu_files_for_beatmap_set(beatmap_set: BeatmapSet) -> bool:
     """Ensure all beatmap files in a set are indexed locally."""
-    for beatmap in beatmap_set.maps:
-        await ensure_osu_file_is_available(beatmap.id, beatmap.md5)
+    results = await asyncio.gather(
+        *(
+            ensure_osu_file_is_available(beatmap.id, beatmap.md5)
+            for beatmap in beatmap_set.maps
+        ),
+    )
+    return bool(results) and all(results)
 
 
 # @dataclass
