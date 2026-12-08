@@ -65,8 +65,8 @@ from app.packets import ClientPackets
 from app.packets import LoginFailureReason
 from app.repositories.legacy import get_legacy_repositories
 from app.services.bancho import BanchoLoginService
-from app.services.performance import calculate_performances_async
 from app.services.performance import ScoreParams
+from app.services.performance import calculate_performances_async
 from app.state import services
 
 OSU_API_V2_CHANGELOG_URL = "https://osu.ppy.sh/api/v2/changelog"
@@ -739,10 +739,7 @@ async def handle_osu_login_request(
         )
         # If the osu! API is unavailable, leave the client unchecked.
         client_version = (osu_version.date, osu_version.revision or 0)
-        if (
-            latest_client_version is not None
-            and client_version < latest_client_version
-        ):
+        if latest_client_version is not None and client_version < latest_client_version:
             return {
                 "osu_token": "client-too-old",
                 "response_body": (

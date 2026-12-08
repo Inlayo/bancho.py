@@ -28,8 +28,8 @@ from app.objects.beatmap import ensure_osu_file_is_available
 from app.repositories.users import User
 from app.services.clans import ClansService
 from app.services.performance import PerformanceResult
-from app.services.performance import calculate_performances_async
 from app.services.performance import ScoreParams
+from app.services.performance import calculate_performances_async
 from app.services.player_leaderboards import PlayerLeaderboardsService
 from app.services.players import PlayersService
 from app.services.replays import ReplayService

@@ -67,8 +67,8 @@ from app.services.clans import ClansService
 from app.services.clans import CreateClanResultCode
 from app.services.clans import LeaveClanResultCode
 from app.services.clans import TransferClanResultCode
-from app.services.performance import calculate_performances_async
 from app.services.performance import ScoreParams
+from app.services.performance import calculate_performances_async
 from app.services.score_submission import calculate_weighted_accuracy
 from app.services.score_submission import calculate_weighted_pp
 from app.services.tourney_pools import AddPoolMapResultCode

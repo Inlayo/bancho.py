@@ -16,8 +16,8 @@ from app.constants.mods import Mods
 from app.constants.score_statuses import SubmissionStatus
 from app.objects.beatmap import Beatmap
 from app.repositories.legacy import get_legacy_repositories
-from app.services.performance import calculate_performances_async
 from app.services.performance import ScoreParams
+from app.services.performance import calculate_performances_async
 
 if TYPE_CHECKING:
     from app.objects.player import Player
