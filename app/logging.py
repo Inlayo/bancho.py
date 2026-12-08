@@ -15,7 +15,27 @@ from app import settings
 def configure_logging() -> None:
     with open("logging.yaml") as f:
         config = yaml.safe_load(f.read())
+        for formatter in config.get("formatters", {}).values():
+            if "asctime" in formatter.get("format", ""):
+                formatter["()"] = "app.logging.KSTFormatter"
         logging.config.dictConfig(config)
+
+
+class KSTFormatter(logging.Formatter):
+    """Format log timestamps in Korea Standard Time."""
+
+    def formatTime(
+        self,
+        record: logging.LogRecord,
+        datefmt: str | None = None,
+    ) -> str:
+        timestamp = datetime.datetime.fromtimestamp(
+            record.created,
+            tz=ZoneInfo("Asia/Seoul"),
+        )
+        if datefmt:
+            return timestamp.strftime(datefmt)
+        return timestamp.isoformat(sep="T", timespec="milliseconds")
 
 
 class Ansi(IntEnum):
