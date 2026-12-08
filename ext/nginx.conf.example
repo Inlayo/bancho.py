@@ -19,13 +19,12 @@ server {
 
     client_max_body_size 20M;
 
-    ssl_certificate     ${SSL_CERT_PATH};
+    ssl_certificate ${SSL_CERT_PATH};
     ssl_certificate_key ${SSL_KEY_PATH};
-    ssl_ciphers         "EECDH+AESGCM:EDH+AESGCM:AES256+EECDH:AES256+EDH:@SECLEVEL=1";
+    ssl_ciphers "EECDH+AESGCM:EDH+AESGCM:AES256+EECDH:AES256+EDH:@SECLEVEL=1";
 
-    # Account registration
     location = /v2/accounts {
-        limit_req        zone=bancho_registrations burst=3 nodelay;
+        limit_req zone=bancho_registrations burst=3 nodelay;
         limit_req_status 429;
 
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
@@ -37,9 +36,8 @@ server {
         proxy_pass http://bancho;
     }
 
-    # Login
     location = /v2/sessions {
-        limit_req        zone=bancho_logins burst=5 nodelay;
+        limit_req zone=bancho_logins burst=5 nodelay;
         limit_req_status 429;
 
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
@@ -51,9 +49,8 @@ server {
         proxy_pass http://bancho;
     }
 
-    # Avatar uploads
     location ~ ^/v2/players/\d+/avatar$ {
-        limit_req        zone=bancho_avatar_uploads burst=5 nodelay;
+        limit_req zone=bancho_avatar_uploads burst=5 nodelay;
         limit_req_status 429;
 
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
@@ -80,9 +77,9 @@ server {
     listen 443 ssl;
     server_name assets.${DOMAIN};
 
-    ssl_certificate     ${SSL_CERT_PATH};
+    ssl_certificate ${SSL_CERT_PATH};
     ssl_certificate_key ${SSL_KEY_PATH};
-    ssl_ciphers         "EECDH+AESGCM:EDH+AESGCM:AES256+EECDH:AES256+EDH:@SECLEVEL=1";
+    ssl_ciphers "EECDH+AESGCM:EDH+AESGCM:AES256+EECDH:AES256+EDH:@SECLEVEL=1";
 
     location / {
         default_type image/png;
@@ -94,9 +91,9 @@ server {
     listen 443 ssl;
     server_name a.${DOMAIN};
 
-    ssl_certificate     ${SSL_CERT_PATH};
+    ssl_certificate ${SSL_CERT_PATH};
     ssl_certificate_key ${SSL_KEY_PATH};
-    ssl_ciphers         "EECDH+AESGCM:EDH+AESGCM:AES256+EECDH:AES256+EDH:@SECLEVEL=1";
+    ssl_ciphers "EECDH+AESGCM:EDH+AESGCM:AES256+EECDH:AES256+EDH:@SECLEVEL=1";
 
     location / {
         root ${DATA_DIRECTORY}/avatars;
@@ -108,23 +105,23 @@ server {
     listen 443 ssl;
     server_name osu.${DOMAIN};
 
-    ssl_certificate     ${SSL_CERT_PATH};
+    ssl_certificate ${SSL_CERT_PATH};
     ssl_certificate_key ${SSL_KEY_PATH};
-    ssl_ciphers         "EECDH+AESGCM:EDH+AESGCM:AES256+EECDH:AES256+EDH:@SECLEVEL=1";
+    ssl_ciphers "EECDH+AESGCM:EDH+AESGCM:AES256+EECDH:AES256+EDH:@SECLEVEL=1";
 
     proxy_set_header Host            api.${DOMAIN};
     proxy_set_header X-Real-IP       $remote_addr;
     proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
 
     location = /phpmyadmin {
-        auth_basic           "phpMyAdmin";
+        auth_basic "phpMyAdmin";
         auth_basic_user_file /etc/nginx/.htpasswd;
 
         return 301 /phpmyadmin/;
     }
 
     location /phpmyadmin/ {
-        auth_basic           "phpMyAdmin";
+        auth_basic "phpMyAdmin";
         auth_basic_user_file /etc/nginx/.htpasswd;
 
         root /usr/share;
@@ -132,7 +129,7 @@ server {
     }
 
     location ~ ^/phpmyadmin/(.+\.php)$ {
-        auth_basic           "phpMyAdmin";
+        auth_basic "phpMyAdmin";
         auth_basic_user_file /etc/nginx/.htpasswd;
 
         root /usr/share;
@@ -146,12 +143,10 @@ server {
         fastcgi_pass unix:/run/php/php8.5-fpm.sock;
     }
 
-    # Legacy beatmapset URLs are /s/{set_id}; do not treat the set ID as a score ID.
     location ~ ^/s/([0-9]+)/?$ {
         return 301 https://osu.ppy.sh/beatmapsets/$1;
     }
 
-    # osu! website
     location / {
         proxy_pass http://127.0.0.1:4173;
 
@@ -167,27 +162,24 @@ server {
         proxy_set_header X-Forwarded-Proto $scheme;
     }
 
-    # Account registration
     location = /api/v2/accounts {
-        limit_req        zone=bancho_registrations burst=3 nodelay;
+        limit_req zone=bancho_registrations burst=3 nodelay;
         limit_req_status 429;
 
         rewrite ^/api/(.*)$ /$1 break;
         proxy_pass http://127.0.0.1:${APP_PORT};
     }
 
-    # Login
     location = /api/v2/sessions {
-        limit_req        zone=bancho_logins burst=5 nodelay;
+        limit_req zone=bancho_logins burst=5 nodelay;
         limit_req_status 429;
 
         rewrite ^/api/(.*)$ /$1 break;
         proxy_pass http://127.0.0.1:${APP_PORT};
     }
 
-    # Avatar uploads
     location ~ ^/api/v2/players/\d+/avatar$ {
-        limit_req        zone=bancho_avatar_uploads burst=5 nodelay;
+        limit_req zone=bancho_avatar_uploads burst=5 nodelay;
         limit_req_status 429;
         client_max_body_size 4m;
 
@@ -195,47 +187,39 @@ server {
         proxy_pass http://127.0.0.1:${APP_PORT};
     }
 
-    # API
     location /api/ {
         rewrite ^/api/(.*)$ /$1 break;
         proxy_pass http://127.0.0.1:${APP_PORT};
     }
 
-    # User redirects
     location ~ ^/users/(.+)$ {
         return 301 /u/$1;
     }
 
-    # Beatmap redirects
     location ~ ^/beatmaps/(.+)$ {
-        return 301 /b/$1;
+        return 301 https://osu.ppy.sh/b/$1;
     }
 
-    # Legacy beatmapset URLs
     location ~ ^/s/([0-9]+)/?$ {
         return 301 https://osu.ppy.sh/beatmapsets/$1;
     }
 
-    # Beatmap discussion redirects
     location ~ ^/beatmapsets/([0-9]+)/discussion/?$ {
         return 301 https://osu.ppy.sh/beatmapsets/$1;
     }
 
     location ~ ^/beatmapsets/([0-9]+)/discussion/([0-9]+)$ {
-        return 301 https://osu.ppy.sh/beatmapsets/$1#osu/$2;
+        return 301 /b/$2;
     }
 
-    # Account settings
     location /home/account {
         return 301 /settings;
     }
 
-    # Screenshots
     location /ss/ {
         alias ${DATA_DIRECTORY}/ss/;
     }
 
-    # Downloads
     location /d/ {
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Real-IP       $remote_addr;
@@ -246,7 +230,6 @@ server {
         proxy_pass http://bancho;
     }
 
-    # User endpoint
     location = /users {
         proxy_http_version 1.1;
 
@@ -263,7 +246,6 @@ server {
         proxy_pass http://127.0.0.1:4173;
     }
 
-    # Web API
     location /web/ {
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Real-IP       $remote_addr;
