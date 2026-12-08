@@ -65,11 +65,11 @@ from app.packets import ClientPackets
 from app.packets import LoginFailureReason
 from app.repositories.legacy import get_legacy_repositories
 from app.services.bancho import BanchoLoginService
-from app.services.performance import ScoreParams
 from app.services.performance import calculate_performances_async
+from app.services.performance import ScoreParams
 from app.state import services
 
-OSU_API_V2_CHANGELOG_URL = "https://osu.ppy.sh/api/v2/changelog"
+OSU_CHANGELOG_STREAM_URL = "https://osu.ppy.sh/home/changelog"
 BANCHO_REQUEST_BODY_TIMEOUT = 30.0
 
 BEATMAPS_PATH = Path.cwd() / ".data/osu"
@@ -635,8 +635,9 @@ async def get_latest_client_version(osu_stream: OsuStream) -> tuple[date, int] |
 
     try:
         response = await services.http_client.get(
-            OSU_API_V2_CHANGELOG_URL,
+            f"{OSU_CHANGELOG_STREAM_URL}/{osu_stream_str}",
             timeout=5.0,
+            follow_redirects=False,
         )
     except httpx.RequestError as exc:
         log(
@@ -646,39 +647,48 @@ async def get_latest_client_version(osu_stream: OsuStream) -> tuple[date, int] |
             Ansi.LYELLOW,
         )
         return None
-    if not response.is_success:
-        return None
-
-    payload = response.json()
-    streams = payload.get("streams", [])
-    if not isinstance(streams, list):
-        return None
-
-    for stream in streams:
-        if not isinstance(stream, dict) or stream.get("name") != osu_stream_str:
-            continue
-        latest_build = stream.get("latest_build")
-        if not isinstance(latest_build, dict):
-            return None
-        build_version = latest_build.get("version")
-        if not isinstance(build_version, str):
-            return None
-        version_match = re.fullmatch(
-            r"(?P<date>\d{8})(?:\.(?P<revision>\d+))?",
-            build_version,
+    if response.is_redirect:
+        location = response.headers.get("location")
+        version_match = (
+            re.fullmatch(
+                rf"https://osu\.ppy\.sh/home/changelog/{re.escape(osu_stream_str)}"
+                r"/(?P<version>\d{8}(?:\.\d+)?)",
+                location,
+            )
+            if location is not None
+            else None
         )
-        if version_match is None:
-            return None
-        version_date = version_match["date"]
-        return (
-            date(
-                int(version_date[0:4]),
-                int(version_date[4:6]),
-                int(version_date[6:8]),
-            ),
-            int(version_match["revision"] or 0),
-        )
+        if version_match is not None:
+            parsed_version = re.fullmatch(
+                r"(?P<date>\d{8})(?:\.(?P<revision>\d+))?",
+                version_match["version"],
+            )
+            assert parsed_version is not None
+            version_date = parsed_version["date"]
+            try:
+                parsed_date = date(
+                    int(version_date[0:4]),
+                    int(version_date[4:6]),
+                    int(version_date[6:8]),
+                )
+            except ValueError:
+                log(
+                    f"Could not parse latest osu! client version for {osu_stream_str}; "
+                    "allowing the client to connect",
+                    Ansi.LYELLOW,
+                )
+                return None
 
+            return parsed_date, int(parsed_version["revision"] or 0)
+
+    cf_ray = response.headers.get("cf-ray")
+    cf_ray_message = f" (Cloudflare Ray ID: {cf_ray})" if cf_ray else ""
+    log(
+        f"Could not check osu! client versions for {osu_stream_str}; "
+        f"allowing the client to connect: HTTP {response.status_code}"
+        f"{cf_ray_message}",
+        Ansi.LYELLOW,
+    )
     return None
 
 
@@ -739,7 +749,10 @@ async def handle_osu_login_request(
         )
         # If the osu! API is unavailable, leave the client unchecked.
         client_version = (osu_version.date, osu_version.revision or 0)
-        if latest_client_version is not None and client_version < latest_client_version:
+        if (
+            latest_client_version is not None
+            and client_version < latest_client_version
+        ):
             return {
                 "osu_token": "client-too-old",
                 "response_body": (
