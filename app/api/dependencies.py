@@ -196,15 +196,15 @@ async def _fetch_osu_api_v2_global_beatmap_scores(
         "mode": ruleset,
         "type": "global",
     }
-    headers = {
-        "Authorization": f"Bearer {token}",
-        "x-api-version": "20220704",
-    }
     try:
         token = await _get_osu_api_v2_access_token(
             client_id=client_id,
             client_secret=client_secret,
         )
+        headers = {
+            "Authorization": f"Bearer {token}",
+            "x-api-version": "20220704",
+        }
         response = await app.state.services.http_client.get(
             url,
             params=params,
