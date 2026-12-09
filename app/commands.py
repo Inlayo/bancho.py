@@ -370,7 +370,7 @@ async def recent(ctx: Context) -> str | None:
         return "We don't have a beatmap on file for your recent score."
 
     l = [
-        f"[{score.mode!r}] {score.bmap.embed}",
+        f"{target.name} [{score.mode!r}] {score.bmap.embed}",
         f"{score.grade.name} {score.acc:.2f}%",
     ]
 
