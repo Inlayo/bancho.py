@@ -368,7 +368,10 @@ async def recent(ctx: Context) -> str | None:
     if score.bmap is None:
         return "We don't have a beatmap on file for your recent score."
 
-    l = [f"[{score.mode!r}] {score.bmap.embed}", f"{score.acc:.2f}%"]
+    l = [
+        f"[{score.mode!r}] {score.bmap.embed}",
+        f"{score.grade.name} {score.acc:.2f}%",
+    ]
 
     if score.mods:
         l.insert(1, f"+{score.mods!r}")
@@ -377,7 +380,12 @@ async def recent(ctx: Context) -> str | None:
 
     if score.passed:
         rank = score.rank if score.status == SubmissionStatus.BEST else "NA"
-        l.append(f"PASS {{{score.pp:.2f}pp #{rank}}}")
+        pp_gained = (
+            score.pp - score.prev_best.pp
+            if score.status == SubmissionStatus.BEST and score.prev_best is not None
+            else score.pp if score.status == SubmissionStatus.BEST else 0.0
+        )
+        l.append(f"PASS {{{score.pp:.2f}pp #{rank} (+{pp_gained:.2f}pp)}}")
     else:
         # XXX: prior to v3.2.0, bancho.py didn't parse total_length from
         # the osu!api, and thus this can do some zerodivision moments.
@@ -1841,7 +1849,6 @@ async def _make_tournament_room(ctx: Context, *, private: bool) -> str:
             lobby.enqueue(app.packets.dispose_match(match_id))
         return "Failed to join the new tournament room."
 
-    match.chat.send_bot(f"Match created by {ctx.player.name}.")
     return f"Created {match.embed}. Invite players with !mp invite <username>."
 
 

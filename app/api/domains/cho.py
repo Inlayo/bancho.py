@@ -460,6 +460,19 @@ class SendMessage(BasePacket):
             cmd = None
 
         if cmd:
+            command_parts = msg[len(app.settings.COMMAND_PREFIX) :].strip().split()
+            is_announce_room_creation = (
+                recipient == "#announce"
+                and len(command_parts) >= 2
+                and command_parts[0].casefold() == "mp"
+                and command_parts[1].casefold() in {"make", "makeprivate"}
+            )
+
+            if is_announce_room_creation:
+                if cmd["resp"] is not None:
+                    player.send_bot(cmd["resp"])
+                return
+
             # a command was triggered.
             if not cmd["hidden"]:
                 t_chan.send(msg, sender=player)
@@ -1498,7 +1511,6 @@ class MatchCreate(BasePacket):
         player.update_latest_activity_soon()
         player.join_match(match, self.match_data.passwd)
 
-        match.chat.send_bot(f"Match created by {player.name}.")
         log(f"{player} created a new multiplayer match.")
 
 
