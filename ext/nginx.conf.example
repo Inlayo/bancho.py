@@ -208,7 +208,7 @@ server {
         return 301 https://osu.ppy.sh/beatmapsets/$1;
     }
 
-    location ~ ^/beatmapsets/([0-9]+)/discussion/([0-9]+)$ {
+    location ~ ^/beatmapsets/(-?[0-9]+)/discussion/([0-9]+)$ {
         return 301 /b/$2;
     }
 

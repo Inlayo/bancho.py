@@ -10,6 +10,8 @@ from typing import Any
 from app.constants.leaderboard_types import LeaderboardType
 from app.constants.mods import Mods
 from app.constants.scoring_metrics import ScoringMetric
+from app.logging import Ansi
+from app.logging import log
 from app.objects.player import Player
 from app.repositories.scores import BeatmapLeaderboardScoreRow
 from app.repositories.scores import PersonalBestLeaderboardScoreRow
@@ -71,13 +73,23 @@ class ScoreLeaderboardsService:
         )
 
         if leaderboard_type == LeaderboardType.Friends:
-            if self.fetch_osu_global_scores is None:
-                raise OsuGlobalLeaderboardUnavailable
-            ruleset = ("osu", "taiko", "fruits", "mania")[mode % 4]
-            score_rows = [
-                self._deserialize_osu_global_score(score)
-                for score in await self.fetch_osu_global_scores(beatmap_id, ruleset)
-            ]
+            try:
+                if self.fetch_osu_global_scores is None:
+                    raise OsuGlobalLeaderboardUnavailable
+                ruleset = ("osu", "taiko", "fruits", "mania")[mode % 4]
+                score_rows = [
+                    self._deserialize_osu_global_score(score)
+                    for score in await self.fetch_osu_global_scores(
+                        beatmap_id,
+                        ruleset,
+                    )
+                ]
+            except (OsuGlobalLeaderboardUnavailable, KeyError, TypeError, ValueError) as exc:
+                log(
+                    f"Could not load osu! global scores for beatmap {beatmap_id}: {exc}",
+                    Ansi.LYELLOW,
+                )
+                score_rows = []
         else:
             score_rows = list(
                 await self.scores.fetch_beatmap_leaderboard_scores(
@@ -160,12 +172,12 @@ class ScoreLeaderboardsService:
                 score.get("score", score.get("legacy_total_score", 0)),
             ),
             max_combo=int(score["max_combo"]),
-            n50=int(statistics.get("count_50", 0)),
-            n100=int(statistics.get("count_100", 0)),
-            n300=int(statistics.get("count_300", 0)),
-            nmiss=int(statistics.get("count_miss", 0)),
-            nkatu=int(statistics.get("count_katu", 0)),
-            ngeki=int(statistics.get("count_geki", 0)),
+            n50=int(statistics.get("count_50") or 0),
+            n100=int(statistics.get("count_100") or 0),
+            n300=int(statistics.get("count_300") or 0),
+            nmiss=int(statistics.get("count_miss") or 0),
+            nkatu=int(statistics.get("count_katu") or 0),
+            ngeki=int(statistics.get("count_geki") or 0),
             perfect=int(score.get("perfect", score.get("legacy_perfect", False))),
             mods=int(Mods.from_modstr(mod_string)),
             time=int(ended_at.timestamp()),
