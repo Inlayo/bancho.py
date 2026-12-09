@@ -332,6 +332,7 @@ async def dl(ctx: Context) -> str | None:
             ("https://osu.direct/d", "osu.direct"),
             ("https://beatconnect.io/b", "beatconnect.io"),
             ("https://catboy.best/d", "catboy.best"),
+            ("https://api.nerinyan.moe/d", "Nerinyan"),
         )
         seen_hosts: set[str] = set()
         mirror_links: list[str] = []
@@ -343,7 +344,7 @@ async def dl(ctx: Context) -> str | None:
             mirror_links.append(
                 f"[{endpoint}/{bmap.set_id} {label or host}]",
             )
-            if len(mirror_links) == 3:
+            if len(mirror_links) == 4:
                 break
 
         return " | ".join((bmap.embed, *mirror_links))

@@ -77,12 +77,13 @@ class ScoreLeaderboardsService:
                 if self.fetch_osu_global_scores is None:
                     raise OsuGlobalLeaderboardUnavailable
                 ruleset = ("osu", "taiko", "fruits", "mania")[mode % 4]
+                global_scores = await self.fetch_osu_global_scores(
+                    beatmap_id,
+                    ruleset,
+                )
                 score_rows = [
                     self._deserialize_osu_global_score(score)
-                    for score in await self.fetch_osu_global_scores(
-                        beatmap_id,
-                        ruleset,
-                    )[:50]
+                    for score in global_scores[:50]
                 ]
             except (OsuGlobalLeaderboardUnavailable, KeyError, TypeError, ValueError) as exc:
                 log(

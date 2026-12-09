@@ -461,6 +461,15 @@ class SendMessage(BasePacket):
 
         if cmd:
             command_parts = msg[len(app.settings.COMMAND_PREFIX) :].strip().split()
+            is_help_request = not command_parts or command_parts[0].casefold() in {
+                "help",
+                "h",
+            }
+            if is_help_request:
+                if cmd["resp"] is not None:
+                    player.send_bot(cmd["resp"])
+                return
+
             is_announce_room_creation = (
                 recipient == "#announce"
                 and len(command_parts) >= 2
