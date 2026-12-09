@@ -1,6 +1,11 @@
 from __future__ import annotations
 
+from collections.abc import Awaitable
+from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import datetime
+from datetime import timezone
+from typing import Any
 
 from app.constants.leaderboard_types import LeaderboardType
 from app.constants.mods import Mods
@@ -34,9 +39,17 @@ class LeaderboardScores:
     personal_best_score_row: PersonalBestLeaderboardScoreListing | None
 
 
+class OsuGlobalLeaderboardUnavailable(Exception):
+    """The official osu! global beatmap leaderboard could not be fetched."""
+
+
 @dataclass(frozen=True)
 class ScoreLeaderboardsService:
     scores: ScoresRepository
+    fetch_osu_global_scores: Callable[
+        [int, str],
+        Awaitable[list[dict[str, Any]]],
+    ] | None = None
 
     async def fetch_leaderboard_scores(
         self,
@@ -44,33 +57,39 @@ class ScoreLeaderboardsService:
         leaderboard_type: LeaderboardType | int,
         map_md5: str,
         mode: int,
+        beatmap_id: int,
         mods: Mods,
         player: Player,
         scoring_metric: ScoringMetric,
     ) -> LeaderboardScores:
         mods_filter = mods.value if leaderboard_type == LeaderboardType.Mods else None
-        friend_ids = (
-            player.friends | {player.id}
-            if leaderboard_type == LeaderboardType.Friends
-            else None
-        )
+        friend_ids = None
         country = (
             player.geoloc["country"]["acronym"]
             if leaderboard_type == LeaderboardType.Country
             else None
         )
 
-        score_rows = list(
-            await self.scores.fetch_beatmap_leaderboard_scores(
-                map_md5=map_md5,
-                mode=mode,
-                user_id=player.id,
-                scoring_metric=scoring_metric,
-                mods=mods_filter,
-                friend_ids=friend_ids,
-                country=country,
-            ),
-        )
+        if leaderboard_type == LeaderboardType.Friends:
+            if self.fetch_osu_global_scores is None:
+                raise OsuGlobalLeaderboardUnavailable
+            ruleset = ("osu", "taiko", "fruits", "mania")[mode % 4]
+            score_rows = [
+                self._deserialize_osu_global_score(score)
+                for score in await self.fetch_osu_global_scores(beatmap_id, ruleset)
+            ]
+        else:
+            score_rows = list(
+                await self.scores.fetch_beatmap_leaderboard_scores(
+                    map_md5=map_md5,
+                    mode=mode,
+                    user_id=player.id,
+                    scoring_metric=scoring_metric,
+                    mods=mods_filter,
+                    friend_ids=friend_ids,
+                    country=country,
+                ),
+            )
 
         if not score_rows:
             return LeaderboardScores(
@@ -116,4 +135,40 @@ class ScoreLeaderboardsService:
         return LeaderboardScores(
             score_rows=score_rows,
             personal_best_score_row=ranked_personal_best_score_row,
+        )
+
+    @staticmethod
+    def _deserialize_osu_global_score(
+        score: dict[str, Any],
+    ) -> BeatmapLeaderboardScoreRow:
+        statistics = score["statistics"]
+        mods = score["mods"]
+        mod_string = "".join(
+            mod if isinstance(mod, str) else mod["acronym"]
+            for mod in mods
+        )
+        user = score["user"]
+        ended_at = datetime.fromisoformat(
+            score["created_at"].replace("Z", "+00:00"),
+        )
+        if ended_at.tzinfo is None:
+            ended_at = ended_at.replace(tzinfo=timezone.utc)
+
+        return BeatmapLeaderboardScoreRow(
+            id=int(score.get("legacy_score_id") or score["id"]),
+            leaderboard_value=int(
+                score.get("score", score.get("legacy_total_score", 0)),
+            ),
+            max_combo=int(score["max_combo"]),
+            n50=int(statistics.get("count_50", 0)),
+            n100=int(statistics.get("count_100", 0)),
+            n300=int(statistics.get("count_300", 0)),
+            nmiss=int(statistics.get("count_miss", 0)),
+            nkatu=int(statistics.get("count_katu", 0)),
+            ngeki=int(statistics.get("count_geki", 0)),
+            perfect=int(score.get("perfect", score.get("legacy_perfect", False))),
+            mods=int(Mods.from_modstr(mod_string)),
+            time=int(ended_at.timestamp()),
+            userid=int(score["user_id"]),
+            name=str(user["username"]),
         )

@@ -133,6 +133,7 @@ class BeatmapLeaderboardService:
                     leaderboard_type=request.leaderboard_type,
                     map_md5=bmap.md5,
                     mode=mode,
+                    beatmap_id=bmap.id,
                     mods=mods,
                     player=player,
                     scoring_metric=scoring_metric,

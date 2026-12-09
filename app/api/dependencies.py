@@ -70,6 +70,7 @@ from app.services.players import PlayersService
 from app.services.relationships import RelationshipsService
 from app.services.replays import ReplayService
 from app.services.score_leaderboards import ScoreLeaderboardsService
+from app.services.score_leaderboards import OsuGlobalLeaderboardUnavailable
 from app.services.score_submission import ScoreSubmissionService
 from app.services.scores import ScoresService
 from app.services.screenshots import ScreenshotService
@@ -175,6 +176,64 @@ async def _fetch_osu_api_v2_search(
             timeout=2.0,
         )
     return response
+
+
+async def _fetch_osu_api_v2_global_beatmap_scores(
+    beatmap_id: int,
+    ruleset: str,
+) -> list[dict[str, Any]]:
+    client_id = settings.OSU_API_V2_CLIENT_ID
+    client_secret = settings.OSU_API_V2_CLIENT_SECRET
+    if not client_id or not client_secret:
+        raise OsuGlobalLeaderboardUnavailable(
+            "OSU_API_V2_CLIENT_ID and OSU_API_V2_CLIENT_SECRET are required "
+            "for official global beatmap leaderboards.",
+        )
+
+    url = f"https://osu.ppy.sh/api/v2/beatmaps/{beatmap_id}/scores"
+    params = {
+        "legacy_only": 1,
+        "mode": ruleset,
+        "type": "global",
+    }
+    headers = {
+        "Authorization": f"Bearer {token}",
+        "x-api-version": "20220704",
+    }
+    try:
+        token = await _get_osu_api_v2_access_token(
+            client_id=client_id,
+            client_secret=client_secret,
+        )
+        response = await app.state.services.http_client.get(
+            url,
+            params=params,
+            headers=headers,
+            timeout=5.0,
+        )
+        if response.status_code == httpx.codes.UNAUTHORIZED:
+            async with _osu_api_v2_token_lock:
+                if app.state.cache.osu_api_v2_access_token == token:
+                    app.state.cache.osu_api_v2_access_token = None
+                    app.state.cache.osu_api_v2_token_expires_at = 0.0
+            token = await _get_osu_api_v2_access_token(
+                client_id=client_id,
+                client_secret=client_secret,
+            )
+            response = await app.state.services.http_client.get(
+                url,
+                params=params,
+                headers={**headers, "Authorization": f"Bearer {token}"},
+                timeout=5.0,
+            )
+
+        response.raise_for_status()
+        payload = response.json()
+        if not isinstance(payload, dict) or not isinstance(payload.get("scores"), list):
+            raise ValueError("osu! API returned an invalid beatmap scores response.")
+        return payload["scores"]
+    except Exception as exc:
+        raise OsuGlobalLeaderboardUnavailable from exc
 
 
 async def _fetch_mirror_search(
@@ -566,7 +625,10 @@ def get_tourney_pools_service(
 def get_score_leaderboards_service(
     scores: Annotated[ScoresRepository, Depends(get_scores_repository)],
 ) -> ScoreLeaderboardsService:
-    return ScoreLeaderboardsService(scores=scores)
+    return ScoreLeaderboardsService(
+        scores=scores,
+        fetch_osu_global_scores=_fetch_osu_api_v2_global_beatmap_scores,
+    )
 
 
 def get_beatmap_leaderboard_service(

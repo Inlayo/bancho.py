@@ -69,12 +69,14 @@ from app.services.maps import BeatmapRatingService
 from app.services.maps import BeatmapSetService
 from app.services.replays import ReplayResultCode
 from app.services.replays import ReplayService
+from app.services.score_leaderboards import OsuGlobalLeaderboardUnavailable
 from app.services.score_submission import ScoreSubmissionError
 from app.services.score_submission import ScoreSubmissionErrorCode
 from app.services.score_submission import ScoreSubmissionRequest
 from app.services.score_submission import ScoreSubmissionService
 from app.services.screenshots import ScreenshotService
 from app.services.screenshots import ScreenshotUploadResultCode
+from app.services.score_leaderboards import OsuGlobalLeaderboardUnavailable
 from app.state.cache import cache_map_md5
 
 BEATMAPS_PATH = SystemPath.cwd() / ".data/osu"
@@ -1064,19 +1066,26 @@ async def getScores(
     if not files_ready:
         return Response(status_code=status.HTTP_503_SERVICE_UNAVAILABLE)
 
-    leaderboard = await beatmap_leaderboard_service.fetch_leaderboard(
-        player=player,
-        request=BeatmapLeaderboardRequest(
-            requesting_from_editor_song_select=requesting_from_editor_song_select,
-            leaderboard_type=leaderboard_type,
-            map_md5=map_md5,
-            map_filename=map_filename,
-            mode_arg=mode_arg,
-            map_set_id=map_set_id,
-            mods_arg=mods_arg,
-            aqn_files_found=aqn_files_found,
-        ),
-    )
+    try:
+        leaderboard = await beatmap_leaderboard_service.fetch_leaderboard(
+            player=player,
+            request=BeatmapLeaderboardRequest(
+                requesting_from_editor_song_select=requesting_from_editor_song_select,
+                leaderboard_type=leaderboard_type,
+                map_md5=map_md5,
+                map_filename=map_filename,
+                mode_arg=mode_arg,
+                map_set_id=map_set_id,
+                mods_arg=mods_arg,
+                aqn_files_found=aqn_files_found,
+            ),
+        )
+    except OsuGlobalLeaderboardUnavailable as exc:
+        log(
+            f"Failed to fetch osu! global beatmap leaderboard: {exc}",
+            Ansi.LRED,
+        )
+        return Response(status_code=status.HTTP_503_SERVICE_UNAVAILABLE)
 
     if leaderboard.code is BeatmapLeaderboardResultCode.NOT_SUBMITTED:
         return Response(b"-1|false")
