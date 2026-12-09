@@ -304,8 +304,8 @@ async def changename(ctx: Context) -> str | None:
     return None
 
 
-@command(Privileges.UNRESTRICTED, aliases=["bloodcat", "beatconnect", "chimu", "q"])
-async def maplink(ctx: Context) -> str | None:
+@command(Privileges.UNRESTRICTED)
+async def dl(ctx: Context) -> str | None:
     """Return a download link to the user's current map (situation dependant)."""
     bmap = None
 
@@ -323,10 +323,35 @@ async def maplink(ctx: Context) -> str | None:
     if bmap is None:
         return "No map found!"
 
+    if match is not None:
+        mirror_endpoints = (
+            (
+                app.settings.MIRROR_DOWNLOAD_ENDPOINT.rstrip("/"),
+                urlparse(app.settings.MIRROR_DOWNLOAD_ENDPOINT).netloc,
+            ),
+            ("https://osu.direct/d", "osu.direct"),
+            ("https://beatconnect.io/b", "beatconnect.io"),
+            ("https://catboy.best/d", "catboy.best"),
+        )
+        seen_hosts: set[str] = set()
+        mirror_links: list[str] = []
+        for endpoint, label in mirror_endpoints:
+            host = urlparse(endpoint).netloc.lower()
+            if not host or host in seen_hosts:
+                continue
+            seen_hosts.add(host)
+            mirror_links.append(
+                f"[{endpoint}/{bmap.set_id} {label or host}]",
+            )
+            if len(mirror_links) == 3:
+                break
+
+        return " | ".join((bmap.embed, *mirror_links))
+
     return f"[{app.settings.MIRROR_DOWNLOAD_ENDPOINT}/{bmap.set_id} {bmap.full_name}]"
 
 
-@command(Privileges.UNRESTRICTED, aliases=["last", "r"])
+@command(Privileges.UNRESTRICTED, aliases=["last", "r", "rs"])
 async def recent(ctx: Context) -> str | None:
     """Show information about a player's most recent score."""
     if ctx.args:
@@ -1839,7 +1864,10 @@ async def mp_help(ctx: Context) -> str | None:
     cmds = []
 
     for cmd in mp_commands.commands:
-        if not cmd.doc or ctx.player.priv & cmd.priv != cmd.priv:
+        if not cmd.doc or (
+            ctx.player.priv & cmd.priv != cmd.priv
+            and not ctx.player.priv & Privileges.TOURNEY_MANAGER
+        ):
             # no doc, or insufficient permissions.
             continue
 
@@ -1888,14 +1916,16 @@ async def mp_start(ctx: Context, match: Match) -> str | None:
 
                 # make sure player didn't leave the
                 # match since queueing this start lol...
-                if not match.tournament_room and ctx.player not in {
-                    slot.player for slot in match.slots
-                }:
+                if (
+                    not match.tournament_room
+                    and ctx.player not in {slot.player for slot in match.slots}
+                    and not ctx.player.priv & Privileges.TOURNEY_MANAGER
+                ):
                     match.chat.send_bot("Player left match? (cancelled)")
                     return
 
                 match.start()
-                match.chat.send_bot("Starting match.")
+                match.chat.send_bot("Good luck, have fun!")
 
             def _alert_start(t: int) -> None:
                 """Alert the match of the impending start."""
@@ -1931,7 +1961,7 @@ async def mp_start(ctx: Context, match: Match) -> str | None:
         # !mp start force simply passes through
 
     match.start()
-    return "Good luck!"
+    return "Good luck, have fun!"
 
 
 @mp_commands.add(Privileges.UNRESTRICTED, aliases=["a"])
@@ -1979,7 +2009,7 @@ async def mp_map(ctx: Context, match: Match) -> str | None:
         match.mode = mode if mode is not None else bmap.mode
 
     match.enqueue_state()
-    return f"Selected: {match.map_embed}."
+    return None
 
 
 @mp_commands.add(Privileges.UNRESTRICTED)
@@ -2060,8 +2090,10 @@ async def mp_freemods(ctx: Context, match: Match) -> str | None:
 
 
 def _is_match_creator_or_host(player: Player, match: Match) -> bool:
-    return player.id == match.host_id or (
-        match.tournament_room and player.id == match.creator_id
+    return bool(
+        player.priv & Privileges.TOURNEY_MANAGER
+        or player.id == match.host_id
+        or (match.tournament_room and player.id == match.creator_id)
     )
 
 
@@ -2483,7 +2515,10 @@ async def mp_addref(ctx: Context, match: Match) -> str | None:
     """Add one or more match referees."""
     if not ctx.args:
         return "Invalid syntax: !mp addref <username> [<username> ...]"
-    if ctx.player.id != match.creator_id:
+    if (
+        ctx.player.id != match.creator_id
+        and not ctx.player.priv & Privileges.TOURNEY_MANAGER
+    ):
         return "Only the room creator can add referees."
     targets: list[Player] = []
     seen_ids: set[int] = set()
@@ -2511,7 +2546,10 @@ async def mp_removeref(ctx: Context, match: Match) -> str | None:
     """Remove one or more match referees."""
     if not ctx.args:
         return "Invalid syntax: !mp removeref <username> [<username> ...]"
-    if ctx.player.id != match.creator_id:
+    if (
+        ctx.player.id != match.creator_id
+        and not ctx.player.priv & Privileges.TOURNEY_MANAGER
+    ):
         return "Only the room creator can remove referees."
 
     removed: list[str] = []
@@ -3360,8 +3398,10 @@ async def process_commands(
 
     # check if any command sets match.
     commands: list[Command] = []
+    is_mp_command_set = False
     for cmd_set in command_sets:
         if trigger == cmd_set.trigger:
+            is_mp_command_set = cmd_set is mp_commands
             if not args:
                 args = ["help"]
 
@@ -3381,7 +3421,13 @@ async def process_commands(
         commands = regular_commands
 
     for cmd in commands:
-        if trigger in cmd.triggers and player.priv & cmd.priv == cmd.priv:
+        has_required_privilege = player.priv & cmd.priv == cmd.priv
+        is_tournament_manager = (
+            is_mp_command_set and player.priv & Privileges.TOURNEY_MANAGER
+        )
+        if trigger in cmd.triggers and (
+            has_required_privilege or is_tournament_manager
+        ):
             # found matching trigger with sufficient privs
             try:
                 res = await cmd.callback(

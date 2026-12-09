@@ -1679,14 +1679,6 @@ class MatchChangeSettings(BasePacket):
             player.match.map_md5 = ""
             player.match.map_name = ""
         elif player.match.map_id == -1:
-            if player.match.prev_map_id != self.match_data.map_id:
-                # new map has been chosen, send to match chat.
-                map_url = (
-                    f"https://osu.{app.settings.DOMAIN}/b/{self.match_data.map_id}"
-                )
-                map_embed = f"[{map_url} {self.match_data.map_name}]"
-                player.match.chat.send_bot(f"Selected: {map_embed}.")
-
             # use our serverside version if we have it, but
             # still allow for users to pick unknown maps.
             bmap = await Beatmap.from_md5(self.match_data.map_md5)

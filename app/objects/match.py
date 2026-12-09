@@ -314,7 +314,6 @@ class Match:
             self.host_reference = target
             target.enqueue(app.packets.match_transfer_host())
             self.enqueue_state()
-            self.chat.send_bot(f"Auto-host transferred to {target.name}.")
             return target
 
         return None
