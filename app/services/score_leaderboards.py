@@ -82,7 +82,7 @@ class ScoreLeaderboardsService:
                     for score in await self.fetch_osu_global_scores(
                         beatmap_id,
                         ruleset,
-                    )
+                    )[:50]
                 ]
             except (OsuGlobalLeaderboardUnavailable, KeyError, TypeError, ValueError) as exc:
                 log(
@@ -109,14 +109,16 @@ class ScoreLeaderboardsService:
                 personal_best_score_row=None,
             )
 
-        personal_best_score_row = (
-            await self.scores.fetch_personal_best_leaderboard_score(
-                map_md5=map_md5,
-                mode=mode,
-                user_id=player.id,
-                scoring_metric=scoring_metric,
+        personal_best_score_row = None
+        if leaderboard_type != LeaderboardType.Friends:
+            personal_best_score_row = (
+                await self.scores.fetch_personal_best_leaderboard_score(
+                    map_md5=map_md5,
+                    mode=mode,
+                    user_id=player.id,
+                    scoring_metric=scoring_metric,
+                )
             )
-        )
 
         ranked_personal_best_score_row: PersonalBestLeaderboardScoreListing | None = (
             None
