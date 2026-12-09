@@ -21,6 +21,8 @@ from app.constants.gamemodes import GameMode
 from app.logging import Ansi
 from app.logging import log
 from app.repositories.legacy import get_legacy_repositories
+from app.services.osu_api import get_osu_api_v2_access_token
+from app.services.osu_api import invalidate_osu_api_v2_access_token
 
 # from dataclasses import dataclass
 
@@ -81,6 +83,64 @@ async def api_get_ranked_status_from_akatsuki(
     except Exception as exc:
         if app.settings.DEBUG:
             log(f"Failed to fetch ranked status from Akatsuki: {exc}", Ansi.LRED)
+        return None
+
+
+async def api_get_ranked_status_from_osu_ppy(
+    beatmap_id: int,
+) -> RankedStatus | None:
+    """Fetch a beatmap's ranked status from the official osu! API v2."""
+    client_id = app.settings.OSU_API_V2_CLIENT_ID
+    client_secret = app.settings.OSU_API_V2_CLIENT_SECRET
+    if not client_id or not client_secret:
+        return None
+
+    try:
+        token = await get_osu_api_v2_access_token(
+            client_id=client_id,
+            client_secret=client_secret,
+        )
+        url = f"https://osu.ppy.sh/api/v2/beatmaps/{beatmap_id}"
+        response = await app.state.services.http_client.get(
+            url,
+            headers={"Authorization": f"Bearer {token}"},
+            timeout=5.0,
+        )
+        if response.status_code == httpx.codes.UNAUTHORIZED:
+            await invalidate_osu_api_v2_access_token(token)
+            token = await get_osu_api_v2_access_token(
+                client_id=client_id,
+                client_secret=client_secret,
+            )
+            response = await app.state.services.http_client.get(
+                url,
+                headers={"Authorization": f"Bearer {token}"},
+                timeout=5.0,
+            )
+
+        response.raise_for_status()
+        response_data = response.json()
+        if not isinstance(response_data, dict):
+            return None
+
+        status_by_name = {
+            "graveyard": RankedStatus.Pending,
+            "wip": RankedStatus.Pending,
+            "pending": RankedStatus.Pending,
+            "ranked": RankedStatus.Ranked,
+            "approved": RankedStatus.Approved,
+            "qualified": RankedStatus.Qualified,
+            "loved": RankedStatus.Loved,
+        }
+        osu_status = response_data.get("status")
+        return (
+            status_by_name.get(osu_status.lower())
+            if isinstance(osu_status, str)
+            else None
+        )
+    except Exception as exc:
+        if app.settings.DEBUG:
+            log(f"Failed to fetch osu! ranked status: {exc}", Ansi.LRED)
         return None
 
 
@@ -571,12 +631,22 @@ class Beatmap:
         return app.state.cache.beatmap.get(bid, None)
 
     async def _update_status_from_akatsuki(self) -> None:
-        """Prefer Akatsuki status and retry it after a failed lookup."""
+        """Prefer Akatsuki, consulting osu! for maps Akatsuki marks unranked."""
         if self.frozen or self._status_from_akatsuki:
             return
 
         ranked_status = await api_get_ranked_status_from_akatsuki(self.id)
         if ranked_status is None:
+            return
+
+        if ranked_status == RankedStatus.Pending:
+            osu_status = await api_get_ranked_status_from_osu_ppy(self.id)
+            if osu_status is None:
+                self.status = ranked_status
+                return
+
+            self.status = osu_status
+            self._status_from_akatsuki = True
             return
 
         self.status = ranked_status

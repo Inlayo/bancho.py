@@ -95,6 +95,14 @@ server {
     ssl_certificate_key ${SSL_KEY_PATH};
     ssl_ciphers "EECDH+AESGCM:EDH+AESGCM:AES256+EECDH:AES256+EDH:@SECLEVEL=1";
 
+    location ~ "^/[1-9][0-9]{5,}$" {
+        proxy_ssl_server_name on;
+        proxy_set_header Host a.ppy.sh;
+        proxy_intercept_errors on;
+        error_page 404 = /default.png;
+        proxy_pass https://a.ppy.sh;
+    }
+
     location / {
         root ${DATA_DIRECTORY}/avatars;
         try_files $uri $uri.png $uri.jpg $uri.gif $uri.jpeg $uri.jfif /default.png =404;

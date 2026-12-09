@@ -1,9 +1,7 @@
 from __future__ import annotations
 
-import asyncio
 import random
 import secrets
-import time
 from pathlib import Path
 from typing import Annotated
 from typing import Any
@@ -71,6 +69,8 @@ from app.services.relationships import RelationshipsService
 from app.services.replays import ReplayService
 from app.services.score_leaderboards import ScoreLeaderboardsService
 from app.services.score_leaderboards import OsuGlobalLeaderboardUnavailable
+from app.services.osu_api import get_osu_api_v2_access_token
+from app.services.osu_api import invalidate_osu_api_v2_access_token
 from app.services.score_submission import ScoreSubmissionService
 from app.services.scores import ScoresService
 from app.services.screenshots import ScreenshotService
@@ -80,59 +80,6 @@ from app.services.web_sessions import WebSessionsService
 AVATARS_PATH = Path.cwd() / ".data/avatars"
 SCREENSHOTS_PATH = Path.cwd() / ".data/ss"
 REPLAYS_PATH = Path.cwd() / ".data/osr"
-_osu_api_v2_token_lock = asyncio.Lock()
-
-
-async def _get_osu_api_v2_access_token(
-    *,
-    client_id: str,
-    client_secret: str,
-) -> str:
-    if (
-        app.state.cache.osu_api_v2_access_token is not None
-        and time.monotonic() < app.state.cache.osu_api_v2_token_expires_at
-    ):
-        return app.state.cache.osu_api_v2_access_token
-
-    async with _osu_api_v2_token_lock:
-        if (
-            app.state.cache.osu_api_v2_access_token is not None
-            and time.monotonic() < app.state.cache.osu_api_v2_token_expires_at
-        ):
-            return app.state.cache.osu_api_v2_access_token
-
-        response = await app.state.services.http_client.post(
-            "https://osu.ppy.sh/oauth/token",
-            json={
-                "client_id": int(client_id),
-                "client_secret": client_secret,
-                "grant_type": "client_credentials",
-                "scope": "public",
-            },
-            timeout=5.0,
-        )
-        response.raise_for_status()
-        payload = response.json()
-        if not isinstance(payload, dict):
-            raise ValueError("osu! OAuth returned an invalid token response.")
-
-        access_token = payload.get("access_token")
-        expires_in = payload.get("expires_in")
-        if (
-            not isinstance(access_token, str)
-            or not access_token
-            or not isinstance(expires_in, int | float)
-        ):
-            raise ValueError("osu! OAuth returned an invalid token response.")
-
-        app.state.cache.osu_api_v2_access_token = access_token
-        app.state.cache.osu_api_v2_token_expires_at = time.monotonic() + max(
-            1.0,
-            expires_in - 60,
-        )
-        return access_token
-
-
 async def _fetch_osu_api_v2_search(
     url: str,
     *,
@@ -140,7 +87,7 @@ async def _fetch_osu_api_v2_search(
     client_id: str,
     client_secret: str,
 ) -> httpx.Response:
-    token = await _get_osu_api_v2_access_token(
+    token = await get_osu_api_v2_access_token(
         client_id=client_id,
         client_secret=client_secret,
     )
@@ -161,11 +108,8 @@ async def _fetch_osu_api_v2_search(
         timeout=2.0,
     )
     if response.status_code == httpx.codes.UNAUTHORIZED:
-        async with _osu_api_v2_token_lock:
-            if app.state.cache.osu_api_v2_access_token == token:
-                app.state.cache.osu_api_v2_access_token = None
-                app.state.cache.osu_api_v2_token_expires_at = 0.0
-        token = await _get_osu_api_v2_access_token(
+        await invalidate_osu_api_v2_access_token(token)
+        token = await get_osu_api_v2_access_token(
             client_id=client_id,
             client_secret=client_secret,
         )
@@ -197,7 +141,7 @@ async def _fetch_osu_api_v2_global_beatmap_scores(
         "type": "global",
     }
     try:
-        token = await _get_osu_api_v2_access_token(
+        token = await get_osu_api_v2_access_token(
             client_id=client_id,
             client_secret=client_secret,
         )
@@ -212,11 +156,8 @@ async def _fetch_osu_api_v2_global_beatmap_scores(
             timeout=5.0,
         )
         if response.status_code == httpx.codes.UNAUTHORIZED:
-            async with _osu_api_v2_token_lock:
-                if app.state.cache.osu_api_v2_access_token == token:
-                    app.state.cache.osu_api_v2_access_token = None
-                    app.state.cache.osu_api_v2_token_expires_at = 0.0
-            token = await _get_osu_api_v2_access_token(
+            await invalidate_osu_api_v2_access_token(token)
+            token = await get_osu_api_v2_access_token(
                 client_id=client_id,
                 client_secret=client_secret,
             )
