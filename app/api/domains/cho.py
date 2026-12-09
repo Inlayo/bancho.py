@@ -141,8 +141,17 @@ async def bancho_http_handler() -> Response:
         rf"""
 <!DOCTYPE html>
 <body style="font-family: monospace; white-space: pre-wrap; background:#222; color:#fff;">
-<marquee style="white-space:pre; width:30%;" direction="right">
-<pre style="margin:0;">
+<style>
+.boat-marquee {{ width: min(30rem, 90vw); overflow: hidden; }}
+.boat-marquee-track {{ display: flex; width: max-content; animation: boat-marquee-scroll 14s linear infinite; }}
+.boat-marquee-track pre {{ flex: none; margin: 0; padding-right: 4rem; white-space: pre; }}
+.boat-marquee:hover .boat-marquee-track {{ animation-play-state: paused; }}
+@keyframes boat-marquee-scroll {{ from {{ transform: translateX(-50%); }} to {{ transform: translateX(0); }} }}
+@media (prefers-reduced-motion: reduce) {{ .boat-marquee-track {{ animation-duration: 45s; }} }}
+</style>
+<div class="boat-marquee" aria-hidden="true">
+<div class="boat-marquee-track">
+<pre>
                  .  o ..
                  o . o o.o
                       ...oo
@@ -152,7 +161,18 @@ async def bancho_http_handler() -> Response:
                       \. ..  . /
                  ^^^^^^^^^^^^^^^^^^^^
 </pre>
-</marquee>
+<pre>
+                 .  o ..
+                 o . o o.o
+                      ...oo
+                        __[]__
+                     __|_o_o_o\__
+                     \ "'"'"'"'"/
+                      \. ..  . /
+                 ^^^^^^^^^^^^^^^^^^^^
+</pre>
+</div>
+</div>
 
 <a href="online" style="color:#fff; text-decoration:none;">{len(players)} online players</a>
 <a href="matches" style="color:#fff; text-decoration:none;">{len(matches)} matches</a>
