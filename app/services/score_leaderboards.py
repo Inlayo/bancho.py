@@ -90,7 +90,9 @@ class ScoreLeaderboardsService:
                     f"Could not load osu! global scores for beatmap {beatmap_id}: {exc}",
                     Ansi.LYELLOW,
                 )
-                score_rows = []
+                raise OsuGlobalLeaderboardUnavailable(
+                    f"Could not load osu! global scores for beatmap {beatmap_id}.",
+                ) from exc
         else:
             score_rows = list(
                 await self.scores.fetch_beatmap_leaderboard_scores(
