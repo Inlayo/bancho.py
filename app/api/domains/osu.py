@@ -980,7 +980,10 @@ def format_scores_response(leaderboard: BeatmapLeaderboardResult) -> bytes:
         f"0\n{leaderboard.beatmap_name}\n{leaderboard.beatmap_rating}",
     ]
 
-    if not leaderboard.score_rows:
+    if (
+        not leaderboard.score_rows
+        and leaderboard.personal_best_score_row is None
+    ):
         response_lines.extend(("", ""))  # no scores, no personal best
         return "\n".join(response_lines).encode()
 
