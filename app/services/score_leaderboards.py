@@ -115,6 +115,8 @@ class ScoreLeaderboardsService:
                 )
             )
             if personal_best_score_row is not None:
+                # Reserve one of the 50 rows for the local PB.
+                score_rows = score_rows[:49]
                 score_rows.append(
                     BeatmapLeaderboardScoreRow(
                         id=personal_best_score_row.id,
