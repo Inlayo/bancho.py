@@ -143,10 +143,14 @@ class ScoreLeaderboardsService:
             )
             score_rows = score_rows[:50]
 
+            ranked_personal_best_score_row = None
+        else:
+            ranked_personal_best_score_row = None
+
         if not score_rows:
             return LeaderboardScores(
                 score_rows=[],
-                personal_best_score_row=None,
+                personal_best_score_row=ranked_personal_best_score_row,
             )
 
         if leaderboard_type != LeaderboardType.Friends:
@@ -159,13 +163,11 @@ class ScoreLeaderboardsService:
                 )
             )
 
-        ranked_personal_best_score_row: PersonalBestLeaderboardScoreListing | None = (
-            None
-        )
-        if (
-            leaderboard_type != LeaderboardType.Friends
-            and personal_best_score_row is not None
-        ):
+        if leaderboard_type != LeaderboardType.Friends:
+            ranked_personal_best_score_row: PersonalBestLeaderboardScoreListing | None = (
+                None
+            )
+        if leaderboard_type != LeaderboardType.Friends and personal_best_score_row is not None:
             rank = await self.scores.fetch_personal_best_leaderboard_rank(
                 map_md5=map_md5,
                 mode=mode,
