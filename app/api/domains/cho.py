@@ -485,7 +485,15 @@ class SendMessage(BasePacket):
                 "help",
                 "h",
             }
-            if is_help_request:
+            is_mp_help_request = (
+                len(command_parts) >= 1
+                and command_parts[0].casefold() == "mp"
+                and (
+                    len(command_parts) == 1
+                    or command_parts[1].casefold() in {"help", "h"}
+                )
+            )
+            if is_help_request or is_mp_help_request:
                 if cmd["resp"] is not None:
                     player.send_bot(cmd["resp"])
                 return

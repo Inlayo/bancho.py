@@ -16,6 +16,7 @@ from app.objects.player import Player
 from app.repositories.scores import BeatmapLeaderboardScoreRow
 from app.repositories.scores import PersonalBestLeaderboardScoreRow
 from app.repositories.scores import ScoresRepository
+from app.services.score_ids import encode_osu_global_score_id
 
 
 @dataclass(frozen=True)
@@ -165,6 +166,12 @@ class ScoreLeaderboardsService:
             for mod in mods
         )
         user = score["user"]
+        replay_value = score.get("replay", False)
+        replay_available = (
+            replay_value.strip().lower() in {"1", "true", "yes"}
+            if isinstance(replay_value, str)
+            else bool(replay_value)
+        )
         ended_at = datetime.fromisoformat(
             score["created_at"].replace("Z", "+00:00"),
         )
@@ -172,7 +179,9 @@ class ScoreLeaderboardsService:
             ended_at = ended_at.replace(tzinfo=timezone.utc)
 
         return BeatmapLeaderboardScoreRow(
-            id=int(score.get("legacy_score_id") or score["id"]),
+            id=encode_osu_global_score_id(
+                int(score.get("legacy_score_id") or score["id"]),
+            ),
             leaderboard_value=int(
                 score.get("score", score.get("legacy_total_score", 0)),
             ),
@@ -188,4 +197,5 @@ class ScoreLeaderboardsService:
             time=int(ended_at.timestamp()),
             userid=int(score["user_id"]),
             name=str(user["username"]),
+            replay_available=replay_available,
         )

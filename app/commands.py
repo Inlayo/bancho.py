@@ -210,7 +210,7 @@ async def roll(ctx: Context) -> str | None:
     if max_roll == 0:
         return "Roll what?"
 
-    points = random.randrange(0, max_roll)
+    points = random.randint(1, max_roll)
     return f"{ctx.player.name} rolls {points} points!"
 
 
@@ -1869,7 +1869,38 @@ async def mp_makeprivate(ctx: Context) -> str | None:
 async def mp_help(ctx: Context) -> str | None:
     """Show all documented multiplayer commands the player can access."""
     prefix = app.settings.COMMAND_PREFIX
-    cmds = []
+    examples = {
+        "make": "make Weekly tournament",
+        "makeprivate": "makeprivate Scrim room",
+        "start": "start force",
+        "abort": "abort",
+        "map": "map 123456 0",
+        "mods": "mods HD HR",
+        "freemods": "freemods on",
+        "name": "name Finals lobby",
+        "size": "size 8",
+        "set": "set team_vs score 4",
+        "move": "move Player 2",
+        "team": "team Player red",
+        "password": "password roompass",
+        "timer": "timer 10",
+        "kick": "kick Player",
+        "ban": "ban Player",
+        "unbanplayer": "unbanplayer #123",
+        "host": "host Player",
+        "autohost": "autohost on",
+        "invite": "invite Player",
+        "addref": "addref Player",
+        "removeref": "removeref Player",
+        "listrefs": "listrefs",
+        "scrim": "scrim bo7",
+        "rematch": "rematch",
+        "loadpool": "loadpool OWC",
+        "unloadpool": "unloadpool",
+        "pick": "pick NM1",
+        "banmap": "banmap HD2",
+        "unban": "unban HD2",
+    }
 
     for cmd in mp_commands.commands:
         if not cmd.doc or (
@@ -1879,9 +1910,13 @@ async def mp_help(ctx: Context) -> str | None:
             # no doc, or insufficient permissions.
             continue
 
-        cmds.append(f"{prefix}mp {cmd.triggers[0]}: {cmd.doc}")
+        trigger = cmd.triggers[0]
+        example = examples.get(trigger, trigger)
+        ctx.player.send_bot(
+            f"{prefix}mp {trigger}: {cmd.doc} | Example: {prefix}mp {example}",
+        )
 
-    return "\n".join(cmds)
+    return None
 
 
 @mp_commands.add(Privileges.UNRESTRICTED, aliases=["st"])

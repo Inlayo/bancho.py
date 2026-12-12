@@ -26,6 +26,10 @@ class ReplayHeaderFetcher(Protocol):
     def __call__(self, score_id: int) -> Awaitable[ReplayHeader | None]: ...
 
 
+class OfficialReplayFetcher(Protocol):
+    def __call__(self, score_id: int, ruleset: str) -> Awaitable[bytes | None]: ...
+
+
 class ReplayViewScheduler(Protocol):
     def __call__(self, score: Score) -> None: ...
 
@@ -53,6 +57,16 @@ class ReplayService:
     fetch_score: ScoreFetcher
     fetch_replay_header: ReplayHeaderFetcher
     schedule_replay_view_increment: ReplayViewScheduler
+    fetch_official_replay: OfficialReplayFetcher | None = None
+
+    async def fetch_osu_global_replay(self, *, score_id: int, mode: int) -> bytes | None:
+        if self.fetch_official_replay is None:
+            return None
+        ruleset = ("osu", "taiko", "fruits", "mania")[mode]
+        osr_data = await self.fetch_official_replay(score_id, ruleset)
+        if osr_data is None:
+            return None
+        return extract_osr_replay_data(osr_data)
 
     async def build_full_replay(
         self,
@@ -183,3 +197,49 @@ class ReplayService:
             self.schedule_replay_view_increment(score)
 
         return ReplayResult(code=ReplayResultCode.FOUND, path=replay_path)
+
+
+def extract_osr_replay_data(osr_data: bytes) -> bytes | None:
+    """Extract compressed replay frames from a downloaded .osr container."""
+    offset = 5  # ruleset byte and client version
+
+    def skip_osu_string(data: bytes, start: int) -> int | None:
+        if start >= len(data):
+            return None
+        marker = data[start]
+        if marker == 0:
+            return start + 1
+        if marker != 0x0B:
+            return None
+        pos = start + 1
+        length = 0
+        shift = 0
+        while pos < len(data) and shift <= 28:
+            byte = data[pos]
+            pos += 1
+            length |= (byte & 0x7F) << shift
+            if not byte & 0x80:
+                end = pos + length
+                return end if end <= len(data) else None
+            shift += 7
+        return None
+
+    for _ in range(3):
+        next_offset = skip_osu_string(osr_data, offset)
+        if next_offset is None:
+            return None
+        offset = next_offset
+
+    # six hit counts, score, combo, perfect flag and mods
+    offset += struct.calcsize("<hhhhhhihBi")
+    next_offset = skip_osu_string(osr_data, offset)  # HP graph
+    if next_offset is None:
+        return None
+    offset = next_offset + 8  # timestamp
+    if offset + 4 > len(osr_data):
+        return None
+    replay_length = struct.unpack_from("<i", osr_data, offset)[0]
+    offset += 4
+    if replay_length <= 0 or offset + replay_length > len(osr_data):
+        return None
+    return osr_data[offset : offset + replay_length]

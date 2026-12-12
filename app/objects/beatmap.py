@@ -27,6 +27,7 @@ from app.services.osu_api import invalidate_osu_api_v2_access_token
 # from dataclasses import dataclass
 
 BEATMAPS_PATH = Path.cwd() / ".data/osu"
+_OSU_FILE_FETCH_SEMAPHORE = asyncio.Semaphore(2)
 
 DEFAULT_LAST_UPDATE = datetime(1970, 1, 1)
 
@@ -176,30 +177,42 @@ async def api_get_osu_file(
 ) -> bytes:
     """Fetch a beatmap file from osu! or a compatible mirror."""
     urls = (
-        f"https://old.ppy.sh/osu/{beatmap_id}",
+        f"https://osu.ppy.sh/osu/{beatmap_id}",
         f"https://osu.direct/api/osu/{beatmap_id}",
     )
     errors: list[str] = []
 
-    for url in urls:
-        try:
-            response = await app.state.services.http_client.get(url)
-            response.raise_for_status()
-            data = response.content
-            if not data.lstrip(b"\xef\xbb\xbf \t\r\n").startswith(
-                b"osu file format v",
-            ):
-                errors.append(f"{url}: response was not an .osu file")
-                continue
-            if (
-                expected_md5 is not None
-                and hashlib.md5(data).hexdigest() != expected_md5
-            ):
-                errors.append(f"{url}: beatmap checksum did not match")
-                continue
-            return data
-        except httpx.HTTPError as exc:
-            errors.append(f"{url}: {exc}")
+    async with _OSU_FILE_FETCH_SEMAPHORE:
+        for url in urls:
+            for attempt in range(2):
+                try:
+                    response = await app.state.services.http_client.get(
+                        url,
+                        timeout=10.0,
+                    )
+                    if (
+                        response.status_code == httpx.codes.TOO_MANY_REQUESTS
+                        or response.status_code >= 500
+                    ) and attempt == 0:
+                        await asyncio.sleep(1.0)
+                        continue
+                    response.raise_for_status()
+                    data = response.content
+                    if not data.lstrip(b"\xef\xbb\xbf \t\r\n").startswith(
+                        b"osu file format v",
+                    ):
+                        errors.append(f"{url}: response was not an .osu file")
+                        break
+                    if (
+                        expected_md5 is not None
+                        and hashlib.md5(data).hexdigest() != expected_md5
+                    ):
+                        errors.append(f"{url}: beatmap checksum did not match")
+                        break
+                    return data
+                except httpx.HTTPError as exc:
+                    errors.append(f"{url}: {exc}")
+                    break
 
     raise RuntimeError(
         f"Unable to fetch beatmap file {beatmap_id} from configured sources: "

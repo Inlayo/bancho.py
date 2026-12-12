@@ -70,13 +70,13 @@ from app.services.maps import BeatmapSetService
 from app.services.replays import ReplayResultCode
 from app.services.replays import ReplayService
 from app.services.score_leaderboards import OsuGlobalLeaderboardUnavailable
+from app.services.score_ids import decode_osu_global_score_id
 from app.services.score_submission import ScoreSubmissionError
 from app.services.score_submission import ScoreSubmissionErrorCode
 from app.services.score_submission import ScoreSubmissionRequest
 from app.services.score_submission import ScoreSubmissionService
 from app.services.screenshots import ScreenshotService
 from app.services.screenshots import ScreenshotUploadResultCode
-from app.services.score_leaderboards import OsuGlobalLeaderboardUnavailable
 from app.state.cache import cache_map_md5
 
 BEATMAPS_PATH = SystemPath.cwd() / ".data/osu"
@@ -880,6 +880,23 @@ async def getReplay(
     if player is None:
         return Response(status_code=status.HTTP_401_UNAUTHORIZED)
 
+    official_score_id = decode_osu_global_score_id(score_id)
+    if official_score_id is not None:
+        try:
+            replay_data = await replay_service.fetch_osu_global_replay(
+                score_id=official_score_id,
+                mode=mode,
+            )
+        except OsuGlobalLeaderboardUnavailable as exc:
+            log(
+                f"Could not load osu! global replay {official_score_id}: {exc}",
+                Ansi.LYELLOW,
+            )
+            return Response(status_code=status.HTTP_503_SERVICE_UNAVAILABLE)
+        if replay_data is None:
+            return Response(b"", status_code=status.HTTP_404_NOT_FOUND)
+        return Response(replay_data, media_type="application/octet-stream")
+
     replay = await replay_service.fetch_replay_file(
         viewer=player,
         score_id=score_id,
@@ -896,7 +913,7 @@ async def osuRate(
     *,
     username: str = Query(..., alias="u"),
     password_md5: str = Query(..., alias="p"),
-    map_md5: str = Query(..., alias="c", min_length=32, max_length=32),
+    map_md5: str = Query(..., alias="c", max_length=32),
     rating: int | None = Query(None, alias="v", ge=1, le=10),
     bancho_authentication: Annotated[
         BanchoAuthenticationService,
@@ -959,7 +976,7 @@ def format_score_listing(
         userid=score_row.userid,
         rank=rank,
         time=score_row.time,
-        has_replay="1",
+        has_replay="1" if score_row.replay_available else "0",
     )
 
 
@@ -1054,6 +1071,11 @@ async def getScores(
     )
     if player is None:
         return Response(status_code=status.HTTP_401_UNAUTHORIZED)
+
+    # The client sends an empty checksum for editor/audio entries with set id -1.
+    # These are not beatmaps and have no leaderboard to fetch.
+    if len(map_md5) != 32:
+        return Response(b"-1|false")
 
     # Resolve cached map metadata quickly, then wait for any required indexing
     # before deciding that the map has no leaderboard submissions.

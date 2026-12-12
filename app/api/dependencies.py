@@ -177,6 +177,51 @@ async def _fetch_osu_api_v2_global_beatmap_scores(
         raise OsuGlobalLeaderboardUnavailable from exc
 
 
+async def _fetch_osu_api_v2_global_score_replay(
+    score_id: int,
+    ruleset: str,
+) -> bytes | None:
+    client_id = settings.OSU_API_V2_CLIENT_ID
+    client_secret = settings.OSU_API_V2_CLIENT_SECRET
+    if not client_id or not client_secret:
+        raise OsuGlobalLeaderboardUnavailable(
+            "osu! API credentials are required for official score replays.",
+        )
+
+    url = f"https://osu.ppy.sh/api/v2/scores/{ruleset}/{score_id}/download"
+    try:
+        token = await get_osu_api_v2_access_token(
+            client_id=client_id,
+            client_secret=client_secret,
+        )
+        headers = {
+            "Authorization": f"Bearer {token}",
+            "x-api-version": "20220704",
+        }
+        response = await app.state.services.http_client.get(
+            url,
+            headers=headers,
+            timeout=10.0,
+        )
+        if response.status_code == httpx.codes.UNAUTHORIZED:
+            await invalidate_osu_api_v2_access_token(token)
+            token = await get_osu_api_v2_access_token(
+                client_id=client_id,
+                client_secret=client_secret,
+            )
+            response = await app.state.services.http_client.get(
+                url,
+                headers={**headers, "Authorization": f"Bearer {token}"},
+                timeout=10.0,
+            )
+        if response.status_code in (httpx.codes.NOT_FOUND, httpx.codes.NO_CONTENT):
+            return None
+        response.raise_for_status()
+        return response.content or None
+    except Exception as exc:
+        raise OsuGlobalLeaderboardUnavailable from exc
+
+
 async def _fetch_mirror_search(
     url: str,
     *,
@@ -510,6 +555,7 @@ def get_replay_service(
         fetch_score=Score.from_sql,
         fetch_replay_header=scores.fetch_replay_header,
         schedule_replay_view_increment=_schedule_replay_view_increment,
+        fetch_official_replay=_fetch_osu_api_v2_global_score_replay,
     )
 
 

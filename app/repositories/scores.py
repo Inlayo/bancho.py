@@ -162,6 +162,7 @@ class BeatmapLeaderboardScoreRow:
     time: int
     userid: int
     name: str
+    replay_available: bool = True
 
 
 @dataclass(frozen=True, slots=True)
