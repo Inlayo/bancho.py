@@ -459,7 +459,7 @@ async def top(ctx: Context) -> str | None:
 
     user_embed = f"[https://{app.settings.DOMAIN}/u/{user.id} {user.name}]"
 
-    return "\n".join(
+    return " | ".join(
         [f"Top 10 scores for {user_embed} ({ctx.args[0]})."]
         + [
             TOP_SCORE_FMTSTR.format(idx=idx + 1, domain=app.settings.DOMAIN, **s)
