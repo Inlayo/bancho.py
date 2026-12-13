@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import random
 import secrets
 from pathlib import Path
@@ -135,12 +136,25 @@ async def _fetch_osu_api_v2_global_beatmap_scores(
         )
 
     url = f"https://osu.ppy.sh/api/v2/beatmaps/{beatmap_id}/scores"
+    cache_key = f"osu:global-beatmap-scores:{ruleset}:{beatmap_id}"
     params = {
         "legacy_only": 1,
         "mode": ruleset,
         "type": "global",
     }
     try:
+        # Many players can request the same beatmap leaderboard at once.
+        # Cache the official response briefly so repeated in-game requests do
+        # not each wait on osu!'s API.
+        try:
+            cached_scores = await app.state.services.redis.get(cache_key)
+            if cached_scores is not None:
+                cached_payload = json.loads(cached_scores)
+                if isinstance(cached_payload, list):
+                    return cached_payload
+        except Exception:
+            pass
+
         token = await get_osu_api_v2_access_token(
             client_id=client_id,
             client_secret=client_secret,
@@ -172,7 +186,16 @@ async def _fetch_osu_api_v2_global_beatmap_scores(
         payload = response.json()
         if not isinstance(payload, dict) or not isinstance(payload.get("scores"), list):
             raise ValueError("osu! API returned an invalid beatmap scores response.")
-        return payload["scores"]
+        scores = payload["scores"]
+        try:
+            await app.state.services.redis.set(
+                cache_key,
+                json.dumps(scores, separators=(",", ":")),
+                ex=90,
+            )
+        except Exception:
+            pass
+        return scores
     except Exception as exc:
         raise OsuGlobalLeaderboardUnavailable from exc
 
