@@ -140,22 +140,26 @@ class ScoreLeaderboardsService:
                     row.leaderboard_value > personal_best_score_row.leaderboard_value
                     for row in score_rows
                 ) + 1
+                # Always return the local score in the dedicated personal
+                # best row. Outside the top 50, rank 0 means it is not placed
+                # on the displayed osu.ppy.sh leaderboard.
+                displayed_rank = rank if rank <= 50 else 0
+                ranked_personal_best_score_row = PersonalBestLeaderboardScoreListing(
+                    id=personal_best_score_row.id,
+                    leaderboard_value=personal_best_score_row.leaderboard_value,
+                    max_combo=personal_best_score_row.max_combo,
+                    n50=personal_best_score_row.n50,
+                    n100=personal_best_score_row.n100,
+                    n300=personal_best_score_row.n300,
+                    nmiss=personal_best_score_row.nmiss,
+                    nkatu=personal_best_score_row.nkatu,
+                    ngeki=personal_best_score_row.ngeki,
+                    perfect=personal_best_score_row.perfect,
+                    mods=personal_best_score_row.mods,
+                    time=personal_best_score_row.time,
+                    rank=displayed_rank,
+                )
                 if rank <= 50:
-                    ranked_personal_best_score_row = PersonalBestLeaderboardScoreListing(
-                        id=personal_best_score_row.id,
-                        leaderboard_value=personal_best_score_row.leaderboard_value,
-                        max_combo=personal_best_score_row.max_combo,
-                        n50=personal_best_score_row.n50,
-                        n100=personal_best_score_row.n100,
-                        n300=personal_best_score_row.n300,
-                        nmiss=personal_best_score_row.nmiss,
-                        nkatu=personal_best_score_row.nkatu,
-                        ngeki=personal_best_score_row.ngeki,
-                        perfect=personal_best_score_row.perfect,
-                        mods=personal_best_score_row.mods,
-                        time=personal_best_score_row.time,
-                        rank=rank,
-                    )
                     own_score_row = BeatmapLeaderboardScoreRow(
                         id=personal_best_score_row.id,
                         leaderboard_value=personal_best_score_row.leaderboard_value,
@@ -174,12 +178,6 @@ class ScoreLeaderboardsService:
                     )
                     score_rows.insert(rank - 1, own_score_row)
                     score_rows = score_rows[:50]
-                else:
-                    # Stable derives the displayed personal-best placement
-                    # from this special row and appends it as #51 even when
-                    # rank=0. Omit the row outside the top 50 so the client
-                    # reports 0 of 0 rather than inventing a 51st place.
-                    ranked_personal_best_score_row = None
             else:
                 score_rows = score_rows[:50]
             score_rows = score_rows[:50]
