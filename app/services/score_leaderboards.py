@@ -163,11 +163,10 @@ class ScoreLeaderboardsService:
                     time=personal_best_score_row.time,
                     rank=0,
                 )
-            # Stable displays the personal-best score beneath the selected
-            # leaderboard as an additional visible row. Reserve one of the
-            # 50 on-screen rows for it so the client cannot show a 51st row.
-            visible_score_limit = 49 if personal_best_score_row is not None else 50
-            score_rows = score_rows[:visible_score_limit]
+            # Keep all 50 official leaderboard entries. The local score is
+            # sent only in the dedicated personal-best field above, never
+            # inserted into or counted as part of this list.
+            score_rows = score_rows[:50]
         else:
             ranked_personal_best_score_row: PersonalBestLeaderboardScoreListing | None = (
                 None
