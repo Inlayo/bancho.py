@@ -177,9 +177,9 @@ class ScoreLeaderboardsService:
                         name=player.name,
                     )
                     score_rows.insert(rank - 1, own_score_row)
-                    score_rows = score_rows[:100]
-            else:
-                score_rows = score_rows[:50]
+            # The in-game response has a dedicated personal-best row, while
+            # this list is the visible global leaderboard. If inserting the
+            # player's score makes 101 entries, drop the last entry here.
             score_rows = score_rows[:100]
         else:
             ranked_personal_best_score_row: PersonalBestLeaderboardScoreListing | None = (
