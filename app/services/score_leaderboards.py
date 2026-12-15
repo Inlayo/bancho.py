@@ -104,9 +104,11 @@ class ScoreLeaderboardsService:
                     f"Could not load osu! global scores for beatmap {beatmap_id}: {exc}",
                     Ansi.LYELLOW,
                 )
-                raise OsuGlobalLeaderboardUnavailable(
-                    f"Could not load osu! global scores for beatmap {beatmap_id}.",
-                ) from exc
+                # Keep the Friends tab a valid, empty osu.ppy.sh leaderboard
+                # when the official API is unavailable. Never substitute
+                # local server scores for this leaderboard type.
+                score_rows = []
+                personal_best_score_row = None
         else:
             score_rows = list(
                 await self.scores.fetch_beatmap_leaderboard_scores(
