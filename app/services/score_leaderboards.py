@@ -95,6 +95,15 @@ class ScoreLeaderboardsService:
                     )
                     for score in global_scores
                 ]
+                # Friends mode always shows this server's local personal best
+                # in the dedicated PB row. Remove the same username from the
+                # official list too, or it appears there as an extra (51st)
+                # row when the client displays both sections.
+                score_rows = [
+                    row
+                    for row in score_rows
+                    if row.name.lower().replace(" ", "_") != player.safe_name
+                ]
                 score_rows.sort(
                     key=lambda row: row.leaderboard_value,
                     reverse=True,
