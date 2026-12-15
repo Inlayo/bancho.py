@@ -95,15 +95,6 @@ class ScoreLeaderboardsService:
                     )
                     for score in global_scores
                 ]
-                # Friends mode always shows this server's local personal best
-                # in the dedicated PB row. Remove the same username from the
-                # official list too, or it appears there as an extra (51st)
-                # row when the client displays both sections.
-                score_rows = [
-                    row
-                    for row in score_rows
-                    if row.name.lower().replace(" ", "_") != player.safe_name
-                ]
                 score_rows.sort(
                     key=lambda row: row.leaderboard_value,
                     reverse=True,
@@ -163,10 +154,10 @@ class ScoreLeaderboardsService:
                     time=personal_best_score_row.time,
                     rank=0,
                 )
-            # Keep all 50 official leaderboard entries. The local score is
+            # Keep all 100 official leaderboard entries. The local score is
             # sent only in the dedicated personal-best field above, never
             # inserted into or counted as part of this list.
-            score_rows = score_rows[:50]
+            score_rows = score_rows[:100]
         else:
             ranked_personal_best_score_row: PersonalBestLeaderboardScoreListing | None = (
                 None
