@@ -602,14 +602,34 @@ class ScoresRepository:
         leaderboard_value = (
             ScoresTable.pp if scoring_metric == "pp" else ScoresTable.score
         )
+        ranked_scores = (
+            select(
+                ScoresTable.id.label("score_id"),
+                func.row_number()
+                .over(
+                    partition_by=ScoresTable.userid,
+                    order_by=(leaderboard_value.desc(), ScoresTable.id.desc()),
+                )
+                .label("score_rank"),
+            )
+            .where(
+                ScoresTable.map_md5 == map_md5,
+                ScoresTable.mode == mode,
+                ScoresTable.status.in_(
+                    (SubmissionStatus.SUBMITTED.value, SubmissionStatus.BEST.value),
+                ),
+            )
+            .subquery()
+        )
         select_stmt = (
             select(UsersTable.id, UsersTable.name)
             .select_from(UsersTable)
             .join(ScoresTable, UsersTable.id == ScoresTable.userid)
+            .join(ranked_scores, ScoresTable.id == ranked_scores.c.score_id)
             .where(
                 ScoresTable.map_md5 == map_md5,
                 ScoresTable.mode == mode,
-                ScoresTable.status == SubmissionStatus.BEST.value,
+                ranked_scores.c.score_rank == 1,
                 UsersTable.priv.bitwise_and(Privileges.UNRESTRICTED.value) != 0,
             )
             .order_by(leaderboard_value.desc())
@@ -645,6 +665,34 @@ class ScoresRepository:
         leaderboard_value = (
             ScoresTable.pp if scoring_metric == "pp" else ScoresTable.score
         )
+        best_score_filters = [
+            ScoresTable.map_md5 == map_md5,
+            ScoresTable.mode == mode,
+            ScoresTable.status.in_(
+                (SubmissionStatus.SUBMITTED.value, SubmissionStatus.BEST.value),
+            ),
+        ]
+        if mods is not None:
+            best_score_filters.append(ScoresTable.mods == mods)
+
+        ranked_scores = (
+            select(
+                ScoresTable.id.label("score_id"),
+                func.row_number()
+                .over(
+                    partition_by=ScoresTable.userid,
+                    order_by=(leaderboard_value.desc(), ScoresTable.id.desc()),
+                )
+                .label("score_rank"),
+            )
+            .where(*best_score_filters)
+            .subquery()
+        )
+        best_score_ids = (
+            select(ranked_scores.c.score_id)
+            .where(ranked_scores.c.score_rank == 1)
+            .subquery()
+        )
         select_stmt = (
             select(
                 ScoresTable.id,
@@ -666,11 +714,11 @@ class ScoresRepository:
                 ).label("name"),
             )
             .select_from(ScoresTable)
+            .join(best_score_ids, ScoresTable.id == best_score_ids.c.score_id)
             .join(UsersTable, UsersTable.id == ScoresTable.userid)
             .outerjoin(ClansTable, ClansTable.id == UsersTable.clan_id)
             .where(
                 ScoresTable.map_md5 == map_md5,
-                ScoresTable.status == SubmissionStatus.BEST.value,
                 or_(
                     UsersTable.priv.bitwise_and(Privileges.UNRESTRICTED.value) != 0,
                     UsersTable.id == user_id,
@@ -724,9 +772,11 @@ class ScoresRepository:
                 ScoresTable.map_md5 == map_md5,
                 ScoresTable.mode == mode,
                 ScoresTable.userid == user_id,
-                ScoresTable.status == SubmissionStatus.BEST.value,
+                ScoresTable.status.in_(
+                    (SubmissionStatus.SUBMITTED.value, SubmissionStatus.BEST.value),
+                ),
             )
-            .order_by(leaderboard_value.desc())
+            .order_by(leaderboard_value.desc(), ScoresTable.id.desc())
             .limit(1)
         )
 
@@ -750,17 +800,28 @@ class ScoresRepository:
         leaderboard_value = (
             ScoresTable.pp if scoring_metric == "pp" else ScoresTable.score
         )
-        select_stmt = (
-            select(func.count().label("count"))
+        best_scores_by_user = (
+            select(
+                ScoresTable.userid.label("user_id"),
+                func.max(leaderboard_value).label("best_value"),
+            )
             .select_from(ScoresTable)
             .join(UsersTable, UsersTable.id == ScoresTable.userid)
             .where(
                 ScoresTable.map_md5 == map_md5,
                 ScoresTable.mode == mode,
-                ScoresTable.status == SubmissionStatus.BEST.value,
+                ScoresTable.status.in_(
+                    (SubmissionStatus.SUBMITTED.value, SubmissionStatus.BEST.value),
+                ),
                 UsersTable.priv.bitwise_and(Privileges.UNRESTRICTED.value) != 0,
-                leaderboard_value > score,
             )
+            .group_by(ScoresTable.userid)
+            .subquery()
+        )
+        select_stmt = (
+            select(func.count().label("count"))
+            .select_from(best_scores_by_user)
+            .where(best_scores_by_user.c.best_value > score)
         )
 
         higher_scores = await self._database.fetch_one(select_stmt)

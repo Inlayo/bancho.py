@@ -280,17 +280,19 @@ class Score:
             score = self.score
 
         num_better_scores: int | None = await app.state.services.database.fetch_val(
-            "SELECT COUNT(*) AS c FROM scores s "
-            "INNER JOIN users u ON u.id = s.userid "
+            f"SELECT COUNT(*) FROM ("
+            f"SELECT s.userid, MAX(s.{scoring_metric}) AS best_value "
+            "FROM scores s INNER JOIN users u ON u.id = s.userid "
             "WHERE s.map_md5 = :map_md5 AND s.mode = :mode "
-            "AND s.status = 2 AND u.priv & 1 "
-            f"AND s.{scoring_metric} > :score",
+            "AND s.status IN (1, 2) AND u.priv & 1 "
+            "GROUP BY s.userid"
+            f") best_scores WHERE best_value > :score",
             {
                 "map_md5": self.bmap.md5,
                 "mode": self.mode,
                 "score": score,
             },
-            column=0,  # COUNT(*)
+            column=0,
         )
         assert num_better_scores is not None
         return num_better_scores + 1
@@ -330,19 +332,13 @@ class Score:
             status=SubmissionStatus.BEST,
             include_hidden_players=True,
         )
-
         if recs:
-            rec = recs[0]
-
-            # we have a score on the map.
-            # save it as our previous best score.
-            self.prev_best = await Score.from_sql(rec.id)
+            self.prev_best = await Score.from_sql(recs[0].id)
             assert self.prev_best is not None
 
-            # if our new score is better, update
-            # both of our score's submission statuses.
-            # NOTE: this will be updated in sql later on in submission
-            if self.pp > rec.pp:
+            # BEST is the PP-best score used by user-page performance.
+            # Score leaderboards independently select the highest score.
+            if self.pp > recs[0].pp:
                 self.status = SubmissionStatus.BEST
                 self.prev_best.status = SubmissionStatus.SUBMITTED
             else:

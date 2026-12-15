@@ -83,9 +83,16 @@ class ScoreLeaderboardsService:
                     ruleset,
                 )
                 score_rows = [
-                    self._deserialize_osu_global_score(score)
-                    for score in global_scores[:50]
+                    self._deserialize_osu_global_score(
+                        score,
+                        scoring_metric=scoring_metric,
+                    )
+                    for score in global_scores
                 ]
+                score_rows.sort(
+                    key=lambda row: row.leaderboard_value,
+                    reverse=True,
+                )
             except (OsuGlobalLeaderboardUnavailable, KeyError, TypeError, ValueError) as exc:
                 log(
                     f"Could not load osu! global scores for beatmap {beatmap_id}: {exc}",
@@ -109,21 +116,57 @@ class ScoreLeaderboardsService:
 
         ranked_personal_best_score_row = None
 
-        if not score_rows and leaderboard_type == LeaderboardType.Friends:
-            return LeaderboardScores(
-                score_rows=[],
-                personal_best_score_row=None,
-            )
+        personal_best_score_row = await self.scores.fetch_personal_best_leaderboard_score(
+            map_md5=map_md5,
+            mode=mode,
+            user_id=player.id,
+            scoring_metric=scoring_metric,
+        )
 
-        if leaderboard_type != LeaderboardType.Friends:
-            personal_best_score_row = (
-                await self.scores.fetch_personal_best_leaderboard_score(
-                    map_md5=map_md5,
-                    mode=mode,
-                    user_id=player.id,
-                    scoring_metric=scoring_metric,
-                )
-            )
+        if leaderboard_type == LeaderboardType.Friends:
+            if personal_best_score_row is not None:
+                rank = sum(
+                    row.leaderboard_value > personal_best_score_row.leaderboard_value
+                    for row in score_rows
+                ) + 1
+                if rank <= 50:
+                    own_score_row = BeatmapLeaderboardScoreRow(
+                        id=personal_best_score_row.id,
+                        leaderboard_value=personal_best_score_row.leaderboard_value,
+                        max_combo=personal_best_score_row.max_combo,
+                        n50=personal_best_score_row.n50,
+                        n100=personal_best_score_row.n100,
+                        n300=personal_best_score_row.n300,
+                        nmiss=personal_best_score_row.nmiss,
+                        nkatu=personal_best_score_row.nkatu,
+                        ngeki=personal_best_score_row.ngeki,
+                        perfect=personal_best_score_row.perfect,
+                        mods=personal_best_score_row.mods,
+                        time=personal_best_score_row.time,
+                        userid=player.id,
+                        name=player.name,
+                    )
+                    score_rows.insert(rank - 1, own_score_row)
+                    score_rows = score_rows[:50]
+                else:
+                    ranked_personal_best_score_row = PersonalBestLeaderboardScoreListing(
+                        id=personal_best_score_row.id,
+                        leaderboard_value=personal_best_score_row.leaderboard_value,
+                        max_combo=personal_best_score_row.max_combo,
+                        n50=personal_best_score_row.n50,
+                        n100=personal_best_score_row.n100,
+                        n300=personal_best_score_row.n300,
+                        nmiss=personal_best_score_row.nmiss,
+                        nkatu=personal_best_score_row.nkatu,
+                        ngeki=personal_best_score_row.ngeki,
+                        perfect=personal_best_score_row.perfect,
+                        mods=personal_best_score_row.mods,
+                        time=personal_best_score_row.time,
+                        rank=rank,
+                    )
+            else:
+                score_rows = score_rows[:50]
+        else:
             ranked_personal_best_score_row: PersonalBestLeaderboardScoreListing | None = (
                 None
             )
@@ -158,6 +201,8 @@ class ScoreLeaderboardsService:
     @staticmethod
     def _deserialize_osu_global_score(
         score: dict[str, Any],
+        *,
+        scoring_metric: ScoringMetric = "score",
     ) -> BeatmapLeaderboardScoreRow:
         statistics = score["statistics"]
         mods = score["mods"]
@@ -178,13 +223,17 @@ class ScoreLeaderboardsService:
         if ended_at.tzinfo is None:
             ended_at = ended_at.replace(tzinfo=timezone.utc)
 
+        leaderboard_value: int | float = int(
+            score.get("score", score.get("legacy_total_score", 0)),
+        )
+        if scoring_metric == "pp":
+            leaderboard_value = float(score.get("pp") or 0.0)
+
         return BeatmapLeaderboardScoreRow(
             id=encode_osu_global_score_id(
                 int(score.get("legacy_score_id") or score["id"]),
             ),
-            leaderboard_value=int(
-                score.get("score", score.get("legacy_total_score", 0)),
-            ),
+            leaderboard_value=leaderboard_value,
             max_combo=int(score["max_combo"]),
             n50=int(statistics.get("count_50") or 0),
             n100=int(statistics.get("count_100") or 0),
