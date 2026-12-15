@@ -170,7 +170,7 @@ async def _fetch_osu_api_v2_global_beatmap_scores(
             url,
             params=params,
             headers=headers,
-            timeout=5.0,
+            timeout=10.0,
         )
         if response.status_code == httpx.codes.UNAUTHORIZED:
             await invalidate_osu_api_v2_access_token(token)
@@ -182,7 +182,7 @@ async def _fetch_osu_api_v2_global_beatmap_scores(
                 url,
                 params=params,
                 headers={**headers, "Authorization": f"Bearer {token}"},
-                timeout=5.0,
+                timeout=10.0,
             )
 
         response.raise_for_status()
@@ -200,7 +200,8 @@ async def _fetch_osu_api_v2_global_beatmap_scores(
             pass
         return scores
     except Exception as exc:
-        raise OsuGlobalLeaderboardUnavailable from exc
+        detail = str(exc) or type(exc).__name__
+        raise OsuGlobalLeaderboardUnavailable(detail) from exc
 
 
 async def _fetch_osu_api_v2_global_score_replay(

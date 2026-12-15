@@ -34,7 +34,7 @@ class PersonalBestLeaderboardScoreListing:
     perfect: int
     mods: int
     time: int
-    rank: int | str
+    rank: int
 
 
 @dataclass(frozen=True)
@@ -138,10 +138,13 @@ class ScoreLeaderboardsService:
                     row.leaderboard_value > personal_best_score_row.leaderboard_value
                     for row in score_rows
                 ) + 1
-                displayed_rank: int | str = (
+                displayed_rank = (
                     rank
                     if len(score_rows) < 100 or rank <= len(score_rows)
-                    else "?"
+                    # The stable client expects a numeric field here. Rank 0
+                    # is its unknown/unlisted value; sending a literal "?"
+                    # makes it reject the whole leaderboard response.
+                    else 0
                 )
                 ranked_personal_best_score_row = PersonalBestLeaderboardScoreListing(
                     id=personal_best_score_row.id,
