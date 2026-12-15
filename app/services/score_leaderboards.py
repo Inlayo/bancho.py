@@ -141,9 +141,9 @@ class ScoreLeaderboardsService:
                     for row in score_rows
                 ) + 1
                 # Always return the local score in the dedicated personal
-                # best row. Outside the top 50, rank 0 means it is not placed
+                # best row. Outside the top 100, rank 0 means it is not placed
                 # on the displayed osu.ppy.sh leaderboard.
-                displayed_rank = rank if rank <= 50 else 0
+                displayed_rank = rank if rank <= 100 else 0
                 ranked_personal_best_score_row = PersonalBestLeaderboardScoreListing(
                     id=personal_best_score_row.id,
                     leaderboard_value=personal_best_score_row.leaderboard_value,
@@ -159,7 +159,7 @@ class ScoreLeaderboardsService:
                     time=personal_best_score_row.time,
                     rank=displayed_rank,
                 )
-                if rank <= 50:
+                if rank <= 100:
                     own_score_row = BeatmapLeaderboardScoreRow(
                         id=personal_best_score_row.id,
                         leaderboard_value=personal_best_score_row.leaderboard_value,
@@ -177,10 +177,10 @@ class ScoreLeaderboardsService:
                         name=player.name,
                     )
                     score_rows.insert(rank - 1, own_score_row)
-                    score_rows = score_rows[:50]
+                    score_rows = score_rows[:100]
             else:
                 score_rows = score_rows[:50]
-            score_rows = score_rows[:50]
+            score_rows = score_rows[:100]
         else:
             ranked_personal_best_score_row: PersonalBestLeaderboardScoreListing | None = (
                 None
