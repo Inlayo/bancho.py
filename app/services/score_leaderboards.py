@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Awaitable
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -33,7 +34,7 @@ class PersonalBestLeaderboardScoreListing:
     perfect: int
     mods: int
     time: int
-    rank: int
+    rank: int | str
 
 
 @dataclass(frozen=True)
@@ -78,9 +79,14 @@ class ScoreLeaderboardsService:
                 if self.fetch_osu_global_scores is None:
                     raise OsuGlobalLeaderboardUnavailable
                 ruleset = ("osu", "taiko", "fruits", "mania")[mode % 4]
-                global_scores = await self.fetch_osu_global_scores(
-                    beatmap_id,
-                    ruleset,
+                global_scores, personal_best_score_row = await asyncio.gather(
+                    self.fetch_osu_global_scores(beatmap_id, ruleset),
+                    self.scores.fetch_personal_best_leaderboard_score(
+                        map_md5=map_md5,
+                        mode=mode,
+                        user_id=player.id,
+                        scoring_metric=scoring_metric,
+                    ),
                 )
                 score_rows = [
                     self._deserialize_osu_global_score(
@@ -116,12 +122,15 @@ class ScoreLeaderboardsService:
 
         ranked_personal_best_score_row = None
 
-        personal_best_score_row = await self.scores.fetch_personal_best_leaderboard_score(
-            map_md5=map_md5,
-            mode=mode,
-            user_id=player.id,
-            scoring_metric=scoring_metric,
-        )
+        if leaderboard_type != LeaderboardType.Friends:
+            personal_best_score_row = (
+                await self.scores.fetch_personal_best_leaderboard_score(
+                    map_md5=map_md5,
+                    mode=mode,
+                    user_id=player.id,
+                    scoring_metric=scoring_metric,
+                )
+            )
 
         if leaderboard_type == LeaderboardType.Friends:
             if personal_best_score_row is not None:
@@ -129,6 +138,26 @@ class ScoreLeaderboardsService:
                     row.leaderboard_value > personal_best_score_row.leaderboard_value
                     for row in score_rows
                 ) + 1
+                displayed_rank: int | str = (
+                    rank
+                    if len(score_rows) < 100 or rank <= len(score_rows)
+                    else "?"
+                )
+                ranked_personal_best_score_row = PersonalBestLeaderboardScoreListing(
+                    id=personal_best_score_row.id,
+                    leaderboard_value=personal_best_score_row.leaderboard_value,
+                    max_combo=personal_best_score_row.max_combo,
+                    n50=personal_best_score_row.n50,
+                    n100=personal_best_score_row.n100,
+                    n300=personal_best_score_row.n300,
+                    nmiss=personal_best_score_row.nmiss,
+                    nkatu=personal_best_score_row.nkatu,
+                    ngeki=personal_best_score_row.ngeki,
+                    perfect=personal_best_score_row.perfect,
+                    mods=personal_best_score_row.mods,
+                    time=personal_best_score_row.time,
+                    rank=displayed_rank,
+                )
                 if rank <= 50:
                     own_score_row = BeatmapLeaderboardScoreRow(
                         id=personal_best_score_row.id,
@@ -148,24 +177,9 @@ class ScoreLeaderboardsService:
                     )
                     score_rows.insert(rank - 1, own_score_row)
                     score_rows = score_rows[:50]
-                else:
-                    ranked_personal_best_score_row = PersonalBestLeaderboardScoreListing(
-                        id=personal_best_score_row.id,
-                        leaderboard_value=personal_best_score_row.leaderboard_value,
-                        max_combo=personal_best_score_row.max_combo,
-                        n50=personal_best_score_row.n50,
-                        n100=personal_best_score_row.n100,
-                        n300=personal_best_score_row.n300,
-                        nmiss=personal_best_score_row.nmiss,
-                        nkatu=personal_best_score_row.nkatu,
-                        ngeki=personal_best_score_row.ngeki,
-                        perfect=personal_best_score_row.perfect,
-                        mods=personal_best_score_row.mods,
-                        time=personal_best_score_row.time,
-                        rank=rank,
-                    )
             else:
                 score_rows = score_rows[:50]
+            score_rows = score_rows[:50]
         else:
             ranked_personal_best_score_row: PersonalBestLeaderboardScoreListing | None = (
                 None

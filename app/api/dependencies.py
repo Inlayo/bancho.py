@@ -139,6 +139,7 @@ async def _fetch_osu_api_v2_global_beatmap_scores(
     cache_key = f"osu:global-beatmap-scores:{ruleset}:{beatmap_id}"
     params = {
         "legacy_only": 1,
+        "limit": 100,
         "mode": ruleset,
         "type": "global",
     }
@@ -191,7 +192,7 @@ async def _fetch_osu_api_v2_global_beatmap_scores(
             await app.state.services.redis.set(
                 cache_key,
                 json.dumps(scores, separators=(",", ":")),
-                ex=90,
+                ex=300,
             )
         except Exception:
             pass
