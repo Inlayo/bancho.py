@@ -158,6 +158,8 @@ class ScoreLeaderboardsService:
                     perfect=personal_best_score_row.perfect,
                     mods=personal_best_score_row.mods,
                     time=personal_best_score_row.time,
+                    # Keep the PB separate from the official top-50 rows;
+                    # rank 0 marks it as a personal-best row, not rank 51.
                     rank=0,
                 )
             # Return the top 50 official global entries after excluding the
