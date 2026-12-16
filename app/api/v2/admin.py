@@ -1150,6 +1150,16 @@ async def update_admin_map_status(
     send_audit_log(
         format_audit_event(
             "Beatmap status updated",
+            url=(
+                f"https://osu.{app.settings.DOMAIN}/b/{beatmap.id}"
+                if beatmap.server == "osu!"
+                else None
+            ),
+            thumbnail_url=(
+                f"https://assets.ppy.sh/beatmaps/{beatmap.set_id}/covers/card.jpg"
+                if beatmap.server == "osu!"
+                else None
+            ),
             actor=f"{actor.name} (id: {actor.id})",
             scope=args.scope,
             beatmap=f"{beatmap.artist} - {beatmap.title} [{beatmap.version}]",
@@ -1171,6 +1181,10 @@ async def update_admin_map_status(
         send_audit_log(
             format_audit_event(
                 "Beatmap status updated",
+                url=f"https://osu.{app.settings.DOMAIN}/b/{beatmap.id}",
+                thumbnail_url=(
+                    f"https://assets.ppy.sh/beatmaps/{beatmap.set_id}/covers/card.jpg"
+                ),
                 beatmap=f"{beatmap.artist} - {beatmap.title} [{beatmap.version}]",
                 beatmap_id=str(beatmap.id),
                 beatmap_set_id=str(beatmap.set_id),

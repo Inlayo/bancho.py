@@ -28,9 +28,9 @@ def build_restriction_notice(username: str, reason: str) -> tuple[str, str]:
             "Your account has been restricted on "
             f"{settings.DOMAIN}.\n\n"
             f"Reason: {reason}\n\n"
-            "If you believe this restriction was made in error, please join our "
-            f"Discord server at {settings.DISCORD_INVITE} and contact the staff "
-            "team to appeal.\n\n"
+            "Our Discord server is currently offline. We plan to bring it back "
+            "in the future. If you believe this restriction was made in error, "
+            "please contact the server staff through an official support channel.\n\n"
             "This is an automated message. Please do not reply to this email."
         ),
     )

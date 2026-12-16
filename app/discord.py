@@ -53,10 +53,28 @@ def _split_audit_value(value: str) -> list[str]:
     return parts
 
 
-def format_audit_event(action: str, **fields: Any) -> Embed:
+def format_audit_event(
+    action: str,
+    *,
+    url: str | None = None,
+    thumbnail_url: str | None = None,
+    **fields: Any,
+) -> Embed:
     """Create a consistently formatted audit-log embed."""
     normalized_action = action.casefold()
-    if any(
+    if normalized_action.startswith("beatmap status"):
+        new_status = str(fields.get("new_status", "")).casefold()
+        if "ranked" in new_status or "approved" in new_status:
+            color = 0x57F287
+        elif "loved" in new_status:
+            color = 0xEB459E
+        elif "qualified" in new_status:
+            color = 0xFEE75C
+        elif "pending" in new_status or "unrank" in new_status:
+            color = 0x99AAB5
+        else:
+            color = 0x5865F2
+    elif any(
         event in normalized_action
         for event in ("unrestricted", "unsilenced", "granted", "email sent")
     ):
@@ -72,9 +90,12 @@ def format_audit_event(action: str, **fields: Any) -> Embed:
     title = action.strip()[:256] or "Audit Event"
     embed = Embed(
         title=title,
+        url=url,
         color=color,
         timestamp=datetime.now(UTC).isoformat(),
     )
+    if thumbnail_url:
+        embed.set_thumbnail(url=thumbnail_url)
     footer = "bancho.py | Audit Log"
     embed.set_footer(text=footer)
 
@@ -106,7 +127,19 @@ def format_audit_event(action: str, **fields: Any) -> Embed:
                         value_part[: value_limit - len(marker)].rstrip() + marker
                     )
 
-            inline = name.casefold() in {"actor", "target"} and len(value_parts) == 1
+            inline = (
+                name.casefold() in {"actor", "target"}
+                or name.casefold()
+                in {
+                    "scope",
+                    "beatmap_id",
+                    "beatmap_set_id",
+                    "server",
+                    "previous_status",
+                    "new_status",
+                    "maps_updated",
+                }
+            ) and len(value_parts) == 1
             embed.add_field(part_name, value_part, inline=inline)
             used_chars += len(part_name) + len(value_part)
 
@@ -299,6 +332,16 @@ def send_audit_log(
 ) -> None:
     """Route public beatmap posts separately and label each audit destination."""
     is_public = category == "beatmap_public"
+    if (
+        is_public
+        and settings.DISCORD_PRIVATE_LOG_WEBHOOK
+        and settings.DISCORD_PRIVATE_LOG_WEBHOOK
+        == settings.DISCORD_PUBLIC_LOG_WEBHOOK
+    ):
+        # Beatmap changes are logged privately first; avoid posting the same
+        # event a second time when both destinations point to one webhook.
+        return
+
     webhook_url = (
         settings.DISCORD_PUBLIC_LOG_WEBHOOK
         if is_public

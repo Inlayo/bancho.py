@@ -707,6 +707,12 @@ async def _map(ctx: Context) -> str | None:
     send_audit_log(
         format_audit_event(
             "Beatmap status updated",
+            url=bmap.url,
+            thumbnail_url=(
+                f"https://assets.ppy.sh/beatmaps/{bmap.set_id}/covers/card.jpg"
+                if bmap.server == "osu!"
+                else None
+            ),
             actor=f"{ctx.player.name} (id: {ctx.player.id})",
             scope=ctx.args[1],
             beatmap=bmap.full_name,
@@ -724,6 +730,10 @@ async def _map(ctx: Context) -> str | None:
         send_audit_log(
             format_audit_event(
                 "Beatmap status updated",
+                url=bmap.url,
+                thumbnail_url=(
+                    f"https://assets.ppy.sh/beatmaps/{bmap.set_id}/covers/card.jpg"
+                ),
                 beatmap=bmap.full_name,
                 beatmap_id=str(bmap.id),
                 beatmap_set_id=str(bmap.set_id),

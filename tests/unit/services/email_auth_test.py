@@ -9,7 +9,7 @@ from app import settings
 from app.discord import Embed
 
 
-async def test_send_restriction_notice_includes_discord_appeal(
+async def test_send_restriction_notice_includes_discord_status_and_appeal(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     sent: list[tuple[str, str, str]] = []
@@ -31,8 +31,9 @@ async def test_send_restriction_notice_includes_discord_appeal(
     assert subject == "Account restriction notice"
     assert "Hello test-player" in body
     assert "Reason: suspicious activity" in body
-    assert f"Discord server at {settings.DISCORD_INVITE}" in body
-    assert "contact the staff team to appeal" in body
+    assert "Our Discord server is currently offline." in body
+    assert "We plan to bring it back in the future." in body
+    assert "contact the server staff" in body
     assert (subject, body) == email_auth.build_restriction_notice(
         "test-player",
         "suspicious activity",

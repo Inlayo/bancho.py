@@ -580,7 +580,7 @@ class StatsUpdateRequest(BasePacket):
 # (
 # f"Welcome to {BASE_DOMAIN}.",
 # "To see a list of commands, use !help.",
-# f"We have a public (Discord)[{app.settings.DISCORD_INVITE}]!",
+# "Our Discord server is currently offline. We plan to bring it back in the future.",
 # "Enjoy the server!",
 # ),
 # )
