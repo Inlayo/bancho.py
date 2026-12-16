@@ -82,10 +82,6 @@ class ScoreLeaderboardsService:
                     beatmap_id,
                     ruleset,
                 )
-                # Stable renders an out-of-range PB slot as an additional
-                # leaderboard row (the reported 51st row), so Friends mode
-                # must not send a PB slot if the board must stop at 50.
-                personal_best_score_row = None
                 score_rows = [
                     self._deserialize_osu_global_score(
                         score,
@@ -127,48 +123,50 @@ class ScoreLeaderboardsService:
                 ),
             )
 
-        ranked_personal_best_score_row = None
-
-        if leaderboard_type != LeaderboardType.Friends:
-            personal_best_score_row = (
-                await self.scores.fetch_personal_best_leaderboard_score(
-                    map_md5=map_md5,
-                    mode=mode,
-                    user_id=player.id,
-                    scoring_metric=scoring_metric,
-                )
+        # The protocol has a dedicated personal-best slot before leaderboard
+        # entries. Keep it populated for Friends too; it is not part of the
+        # leaderboard row count and must not be appended as rank 51.
+        personal_best_score_row = (
+            await self.scores.fetch_personal_best_leaderboard_score(
+                map_md5=map_md5,
+                mode=mode,
+                user_id=player.id,
+                scoring_metric=scoring_metric,
             )
+        )
 
-        if leaderboard_type == LeaderboardType.Friends:
-            # Return the top 50 official global entries after excluding the
-            # requesting player's official score, with no PB extra row.
-            score_rows = score_rows[:50]
-        else:
-            ranked_personal_best_score_row: PersonalBestLeaderboardScoreListing | None = (
-                None
-            )
-            if personal_best_score_row is not None:
-                rank = await self.scores.fetch_personal_best_leaderboard_rank(
+        ranked_personal_best_score_row: PersonalBestLeaderboardScoreListing | None = None
+        if personal_best_score_row is not None:
+            rank = (
+                0
+                if leaderboard_type == LeaderboardType.Friends
+                else await self.scores.fetch_personal_best_leaderboard_rank(
                     map_md5=map_md5,
                     mode=mode,
                     scoring_metric=scoring_metric,
                     score=personal_best_score_row.leaderboard_value,
                 )
-                ranked_personal_best_score_row = PersonalBestLeaderboardScoreListing(
-                    id=personal_best_score_row.id,
-                    leaderboard_value=personal_best_score_row.leaderboard_value,
-                    max_combo=personal_best_score_row.max_combo,
-                    n50=personal_best_score_row.n50,
-                    n100=personal_best_score_row.n100,
-                    n300=personal_best_score_row.n300,
-                    nmiss=personal_best_score_row.nmiss,
-                    nkatu=personal_best_score_row.nkatu,
-                    ngeki=personal_best_score_row.ngeki,
-                    perfect=personal_best_score_row.perfect,
-                    mods=personal_best_score_row.mods,
-                    time=personal_best_score_row.time,
-                    rank=rank,
-                )
+            )
+            ranked_personal_best_score_row = PersonalBestLeaderboardScoreListing(
+                id=personal_best_score_row.id,
+                leaderboard_value=personal_best_score_row.leaderboard_value,
+                max_combo=personal_best_score_row.max_combo,
+                n50=personal_best_score_row.n50,
+                n100=personal_best_score_row.n100,
+                n300=personal_best_score_row.n300,
+                nmiss=personal_best_score_row.nmiss,
+                nkatu=personal_best_score_row.nkatu,
+                ngeki=personal_best_score_row.ngeki,
+                perfect=personal_best_score_row.perfect,
+                mods=personal_best_score_row.mods,
+                time=personal_best_score_row.time,
+                rank=rank,
+            )
+
+        if leaderboard_type == LeaderboardType.Friends:
+            # Return the top 50 official global entries after excluding the
+            # requesting player's official score. The PB is sent separately.
+            score_rows = score_rows[:50]
 
         return LeaderboardScores(
             score_rows=score_rows,
