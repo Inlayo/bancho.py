@@ -137,7 +137,7 @@ async def _fetch_osu_api_v2_global_beatmap_scores(
 
     url = f"https://osu.ppy.sh/api/v2/beatmaps/{beatmap_id}/scores"
     # Version the cache when changing the requested leaderboard size.
-    cache_key = f"osu:global-beatmap-scores:v4:{ruleset}:{beatmap_id}"
+    cache_key = f"osu:global-beatmap-scores:v6:{ruleset}:{beatmap_id}"
     params = {
         "legacy_only": 1,
         "limit": 100,

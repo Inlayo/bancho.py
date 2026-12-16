@@ -154,10 +154,11 @@ class ScoreLeaderboardsService:
                     time=personal_best_score_row.time,
                     rank=0,
                 )
-            # Keep all 100 official leaderboard entries. The local score is
+            # Keep only the top 50 official leaderboard entries for the client.
+            # The local score is
             # sent only in the dedicated personal-best field above, never
             # inserted into or counted as part of this list.
-            score_rows = score_rows[:100]
+            score_rows = score_rows[:50]
         else:
             ranked_personal_best_score_row: PersonalBestLeaderboardScoreListing | None = (
                 None
