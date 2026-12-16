@@ -137,15 +137,18 @@ class ScoreLeaderboardsService:
 
         ranked_personal_best_score_row: PersonalBestLeaderboardScoreListing | None = None
         if personal_best_score_row is not None:
-            # Ripple's legacy leaderboard protocol sends the PB in its own
-            # first response slot with its actual rank. Keep that convention
-            # for Friends too; the PB slot is not an entry in score_rows.
-            rank = await self.scores.fetch_personal_best_leaderboard_rank(
-                map_md5=map_md5,
-                mode=mode,
-                scoring_metric=scoring_metric,
-                score=personal_best_score_row.leaderboard_value,
-            )
+            if leaderboard_type == LeaderboardType.Friends:
+                # Keep the local PB in the protocol's dedicated PB slot, but
+                # don't give it an ordinal that the client can display as an
+                # extra global leaderboard position.
+                rank = 0
+            else:
+                rank = await self.scores.fetch_personal_best_leaderboard_rank(
+                    map_md5=map_md5,
+                    mode=mode,
+                    scoring_metric=scoring_metric,
+                    score=personal_best_score_row.leaderboard_value,
+                )
             ranked_personal_best_score_row = PersonalBestLeaderboardScoreListing(
                 id=personal_best_score_row.id,
                 leaderboard_value=personal_best_score_row.leaderboard_value,
