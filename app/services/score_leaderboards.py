@@ -95,6 +95,15 @@ class ScoreLeaderboardsService:
                     )
                     for score in global_scores
                 ]
+                # The client displays the personal-best field as its own row.
+                # Exclude this player's official global row from the list so
+                # that score cannot appear again as an extra leaderboard row.
+                player_name = player.safe_name.casefold()
+                score_rows = [
+                    row
+                    for row in score_rows
+                    if row.name.casefold().replace(" ", "_") != player_name
+                ]
                 score_rows.sort(
                     key=lambda row: row.leaderboard_value,
                     reverse=True,
@@ -154,10 +163,9 @@ class ScoreLeaderboardsService:
                     time=personal_best_score_row.time,
                     rank=0,
                 )
-            # Keep only the top 50 official leaderboard entries for the client.
-            # The local score is
-            # sent only in the dedicated personal-best field above, never
-            # inserted into or counted as part of this list.
+            # Keep only the top 50 official entries after excluding the
+            # player's own score. Their local score is sent in the dedicated
+            # personal-best field above, never in this list.
             score_rows = score_rows[:50]
         else:
             ranked_personal_best_score_row: PersonalBestLeaderboardScoreListing | None = (
