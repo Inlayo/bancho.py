@@ -546,37 +546,51 @@ async def _with(ctx: Context) -> str | None:
 
     msg_fields = []
 
-    score_args = ScoreParams(mode=mode_vn)
-
     mods = command_args["mods"]
+    if mods is None:
+        mods = ctx.player.last_np["mods"]
+
     if mods is not None:
-        score_args.mods = mods
         msg_fields.append(f"{mods!r}")
 
     nmiss = command_args["nmiss"]
     if nmiss:
-        score_args.nmiss = nmiss
         msg_fields.append(f"{nmiss}m")
 
     combo = command_args["combo"]
     if combo is not None:
-        score_args.combo = combo
         msg_fields.append(f"{combo}x")
 
     acc = command_args["acc"]
     if acc is not None:
-        score_args.acc = acc
         msg_fields.append(f"{acc:.2f}%")
+
+    accuracies = (
+        [acc]
+        if acc is not None
+        else app.settings.PP_CACHED_ACCURACIES
+    )
+    scores = [
+        ScoreParams(
+            mode=mode_vn,
+            mods=int(mods) if mods is not None else None,
+            combo=combo,
+            nmiss=nmiss,
+            acc=float(accuracy),
+        )
+        for accuracy in accuracies
+    ]
 
     result = await calculate_performances_async(
         osu_file_path=str(BEATMAPS_PATH / f"{bmap.id}.osu"),
-        scores=[score_args],  # calculate one score
+        scores=scores,
     )
 
-    return "{msg}: {pp:.2f}pp ({stars:.2f}*)".format(
-        msg=" ".join(msg_fields),
-        pp=result[0].performance.pp,
-        stars=result[0].difficulty.stars,  # (first score result)
+    return " | ".join(
+        f"{' '.join(msg_fields + ([] if acc is not None else [f'{accuracy}%']))}: "
+        f"{performance.performance.pp:.2f}pp "
+        f"({performance.difficulty.stars:.2f}*)"
+        for accuracy, performance in zip(accuracies, result)
     )
 
 
