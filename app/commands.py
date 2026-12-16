@@ -550,9 +550,6 @@ async def _with(ctx: Context) -> str | None:
     if mods is None:
         mods = ctx.player.last_np["mods"]
 
-    if mods is not None:
-        msg_fields.append(f"{mods!r}")
-
     nmiss = command_args["nmiss"]
     if nmiss:
         msg_fields.append(f"{nmiss}m")

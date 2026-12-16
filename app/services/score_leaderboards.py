@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import asyncio
 from collections.abc import Awaitable
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -79,15 +78,14 @@ class ScoreLeaderboardsService:
                 if self.fetch_osu_global_scores is None:
                     raise OsuGlobalLeaderboardUnavailable
                 ruleset = ("osu", "taiko", "fruits", "mania")[mode % 4]
-                global_scores, personal_best_score_row = await asyncio.gather(
-                    self.fetch_osu_global_scores(beatmap_id, ruleset),
-                    self.scores.fetch_personal_best_leaderboard_score(
-                        map_md5=map_md5,
-                        mode=mode,
-                        user_id=player.id,
-                        scoring_metric=scoring_metric,
-                    ),
+                global_scores = await self.fetch_osu_global_scores(
+                    beatmap_id,
+                    ruleset,
                 )
+                # Friends mode contains only the official global list. Omitting
+                # the local PB row keeps the client from displaying it as an
+                # extra row after the 50 global entries.
+                personal_best_score_row = None
                 score_rows = [
                     self._deserialize_osu_global_score(
                         score,
@@ -95,9 +93,7 @@ class ScoreLeaderboardsService:
                     )
                     for score in global_scores
                 ]
-                # The client displays the personal-best field as its own row.
-                # Exclude this player's official global row from the list so
-                # that score cannot appear again as an extra leaderboard row.
+                # Exclude this player's osu.ppy.sh score from the visible list.
                 player_name = player.safe_name.casefold()
                 score_rows = [
                     row
@@ -144,28 +140,8 @@ class ScoreLeaderboardsService:
             )
 
         if leaderboard_type == LeaderboardType.Friends:
-            if personal_best_score_row is not None:
-                # Friends leaderboard results come from osu.ppy.sh. Keep the
-                # local score only in the dedicated personal-best row and use
-                # rank 0 because its osu.ppy.sh rank is not queried here.
-                ranked_personal_best_score_row = PersonalBestLeaderboardScoreListing(
-                    id=personal_best_score_row.id,
-                    leaderboard_value=personal_best_score_row.leaderboard_value,
-                    max_combo=personal_best_score_row.max_combo,
-                    n50=personal_best_score_row.n50,
-                    n100=personal_best_score_row.n100,
-                    n300=personal_best_score_row.n300,
-                    nmiss=personal_best_score_row.nmiss,
-                    nkatu=personal_best_score_row.nkatu,
-                    ngeki=personal_best_score_row.ngeki,
-                    perfect=personal_best_score_row.perfect,
-                    mods=personal_best_score_row.mods,
-                    time=personal_best_score_row.time,
-                    rank=0,
-                )
             # Keep only the top 50 official entries after excluding the
-            # player's own score. Their local score is sent in the dedicated
-            # personal-best field above, never in this list.
+            # player's own score. The personal-best row is omitted as well.
             score_rows = score_rows[:50]
         else:
             ranked_personal_best_score_row: PersonalBestLeaderboardScoreListing | None = (
