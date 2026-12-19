@@ -59,7 +59,12 @@ class ReplayService:
     schedule_replay_view_increment: ReplayViewScheduler
     fetch_official_replay: OfficialReplayFetcher | None = None
 
-    async def fetch_osu_global_replay(self, *, score_id: int, mode: int) -> bytes | None:
+    async def fetch_osu_global_replay(
+        self,
+        *,
+        score_id: int,
+        mode: int,
+    ) -> bytes | None:
         if self.fetch_official_replay is None:
             return None
         ruleset = ("osu", "taiko", "fruits", "mania")[mode]

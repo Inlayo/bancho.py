@@ -69,8 +69,8 @@ from app.services.maps import BeatmapRatingService
 from app.services.maps import BeatmapSetService
 from app.services.replays import ReplayResultCode
 from app.services.replays import ReplayService
-from app.services.score_leaderboards import OsuGlobalLeaderboardUnavailable
 from app.services.score_ids import decode_osu_global_score_id
+from app.services.score_leaderboards import OsuGlobalLeaderboardUnavailable
 from app.services.score_submission import ScoreSubmissionError
 from app.services.score_submission import ScoreSubmissionErrorCode
 from app.services.score_submission import ScoreSubmissionRequest
@@ -997,10 +997,7 @@ def format_scores_response(leaderboard: BeatmapLeaderboardResult) -> bytes:
         f"0\n{leaderboard.beatmap_name}\n{leaderboard.beatmap_rating}",
     ]
 
-    if (
-        not leaderboard.score_rows
-        and leaderboard.personal_best_score_row is None
-    ):
+    if not leaderboard.score_rows and leaderboard.personal_best_score_row is None:
         response_lines.extend(("", ""))  # no scores, no personal best
         return "\n".join(response_lines).encode()
 

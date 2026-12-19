@@ -562,11 +562,7 @@ async def _with(ctx: Context) -> str | None:
     if acc is not None:
         msg_fields.append(f"{acc:.2f}%")
 
-    accuracies = (
-        [acc]
-        if acc is not None
-        else app.settings.PP_CACHED_ACCURACIES
-    )
+    accuracies = [acc] if acc is not None else app.settings.PP_CACHED_ACCURACIES
     scores = [
         ScoreParams(
             mode=mode_vn,
@@ -2157,7 +2153,7 @@ def _is_match_creator_or_host(player: Player, match: Match) -> bool:
     return bool(
         player.priv & Privileges.TOURNEY_MANAGER
         or player.id == match.host_id
-        or (match.tournament_room and player.id == match.creator_id)
+        or (match.tournament_room and player.id == match.creator_id),
     )
 
 

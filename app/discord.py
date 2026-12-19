@@ -335,8 +335,7 @@ def send_audit_log(
     if (
         is_public
         and settings.DISCORD_PRIVATE_LOG_WEBHOOK
-        and settings.DISCORD_PRIVATE_LOG_WEBHOOK
-        == settings.DISCORD_PUBLIC_LOG_WEBHOOK
+        and settings.DISCORD_PRIVATE_LOG_WEBHOOK == settings.DISCORD_PUBLIC_LOG_WEBHOOK
     ):
         # Beatmap changes are logged privately first; avoid posting the same
         # event a second time when both destinations point to one webhook.

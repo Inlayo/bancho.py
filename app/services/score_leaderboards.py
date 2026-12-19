@@ -49,10 +49,13 @@ class OsuGlobalLeaderboardUnavailable(Exception):
 @dataclass(frozen=True)
 class ScoreLeaderboardsService:
     scores: ScoresRepository
-    fetch_osu_global_scores: Callable[
-        [int, str],
-        Awaitable[list[dict[str, Any]]],
-    ] | None = None
+    fetch_osu_global_scores: (
+        Callable[
+            [int, str],
+            Awaitable[list[dict[str, Any]]],
+        ]
+        | None
+    ) = None
 
     async def fetch_leaderboard_scores(
         self,
@@ -100,7 +103,12 @@ class ScoreLeaderboardsService:
                     key=lambda row: row.leaderboard_value,
                     reverse=True,
                 )
-            except (OsuGlobalLeaderboardUnavailable, KeyError, TypeError, ValueError) as exc:
+            except (
+                OsuGlobalLeaderboardUnavailable,
+                KeyError,
+                TypeError,
+                ValueError,
+            ) as exc:
                 log(
                     f"Could not load osu! global scores for beatmap {beatmap_id}: {exc}",
                     Ansi.LYELLOW,
@@ -135,7 +143,9 @@ class ScoreLeaderboardsService:
             )
         )
 
-        ranked_personal_best_score_row: PersonalBestLeaderboardScoreListing | None = None
+        ranked_personal_best_score_row: PersonalBestLeaderboardScoreListing | None = (
+            None
+        )
         if personal_best_score_row is not None:
             if leaderboard_type == LeaderboardType.Friends:
                 # Keep the local PB in the protocol's dedicated PB slot, but
@@ -184,8 +194,7 @@ class ScoreLeaderboardsService:
         statistics = score["statistics"]
         mods = score["mods"]
         mod_string = "".join(
-            mod if isinstance(mod, str) else mod["acronym"]
-            for mod in mods
+            mod if isinstance(mod, str) else mod["acronym"] for mod in mods
         )
         user = score["user"]
         replay_value = score.get("replay", False)

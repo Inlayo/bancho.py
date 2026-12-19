@@ -1,5 +1,7 @@
 """Synthetic score IDs used to route official osu! scores to their replay source."""
 
+from __future__ import annotations
+
 OSU_GLOBAL_SCORE_ID_PREFIX = 1 << 62
 _OSU_GLOBAL_SCORE_ID_MASK = OSU_GLOBAL_SCORE_ID_PREFIX - 1
 _MAX_SIGNED_INT64 = (1 << 63) - 1

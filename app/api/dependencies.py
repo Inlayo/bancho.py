@@ -63,15 +63,15 @@ from app.services.maps import BeatmapInfoService
 from app.services.maps import BeatmapRatingService
 from app.services.maps import BeatmapSetService
 from app.services.maps import MapsService
+from app.services.osu_api import get_osu_api_v2_access_token
+from app.services.osu_api import invalidate_osu_api_v2_access_token
 from app.services.performance import PerformanceService
 from app.services.player_leaderboards import PlayerLeaderboardsService
 from app.services.players import PlayersService
 from app.services.relationships import RelationshipsService
 from app.services.replays import ReplayService
-from app.services.score_leaderboards import ScoreLeaderboardsService
 from app.services.score_leaderboards import OsuGlobalLeaderboardUnavailable
-from app.services.osu_api import get_osu_api_v2_access_token
-from app.services.osu_api import invalidate_osu_api_v2_access_token
+from app.services.score_leaderboards import ScoreLeaderboardsService
 from app.services.score_submission import ScoreSubmissionService
 from app.services.scores import ScoresService
 from app.services.screenshots import ScreenshotService
@@ -81,6 +81,8 @@ from app.services.web_sessions import WebSessionsService
 AVATARS_PATH = Path.cwd() / ".data/avatars"
 SCREENSHOTS_PATH = Path.cwd() / ".data/ss"
 REPLAYS_PATH = Path.cwd() / ".data/osr"
+
+
 async def _fetch_osu_api_v2_search(
     url: str,
     *,
