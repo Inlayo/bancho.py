@@ -700,13 +700,14 @@ async def _map(ctx: Context) -> str | None:
             map_ids=modified_beatmap_ids,
         )
 
+    map_record = await repositories.maps.fetch_one(id=bmap.id)
     send_audit_log(
         format_audit_event(
             "Beatmap status updated",
             url=bmap.url,
             thumbnail_url=(
                 f"https://assets.ppy.sh/beatmaps/{bmap.set_id}/covers/card.jpg"
-                if bmap.server == "osu!"
+                if map_record is not None and map_record.server == "osu!"
                 else None
             ),
             actor=f"{ctx.player.name} (id: {ctx.player.id})",
@@ -721,7 +722,6 @@ async def _map(ctx: Context) -> str | None:
         ),
         category="beatmap",
     )
-    map_record = await repositories.maps.fetch_one(id=bmap.id)
     if map_record is not None and map_record.server == "osu!":
         send_audit_log(
             format_audit_event(

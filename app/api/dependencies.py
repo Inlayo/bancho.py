@@ -140,7 +140,7 @@ async def _fetch_osu_api_v2_global_beatmap_scores(
     url = f"https://osu.ppy.sh/api/v2/beatmaps/{beatmap_id}/scores"
     # Version the cache when changing the requested leaderboard size.
     cache_key = f"osu:global-beatmap-scores:v7:{ruleset}:{beatmap_id}"
-    params = {
+    params: dict[str, str | int] = {
         "legacy_only": 1,
         "limit": 50,
         "mode": ruleset,
@@ -191,15 +191,18 @@ async def _fetch_osu_api_v2_global_beatmap_scores(
         if not isinstance(payload, dict) or not isinstance(payload.get("scores"), list):
             raise ValueError("osu! API returned an invalid beatmap scores response.")
         scores = payload["scores"]
+        if not all(isinstance(score, dict) for score in scores):
+            raise ValueError("osu! API returned an invalid beatmap score entry.")
+        typed_scores = cast(list[dict[str, Any]], scores)
         try:
             await app.state.services.redis.set(
                 cache_key,
-                json.dumps(scores, separators=(",", ":")),
+                json.dumps(typed_scores, separators=(",", ":")),
                 ex=300,
             )
         except Exception:
             pass
-        return scores
+        return typed_scores
     except Exception as exc:
         detail = str(exc) or type(exc).__name__
         raise OsuGlobalLeaderboardUnavailable(detail) from exc
